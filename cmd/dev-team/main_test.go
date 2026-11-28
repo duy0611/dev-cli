@@ -150,6 +150,13 @@ func TestStartAcceptsArchitectAndTester(t *testing.T) {
 			if res.code != 0 {
 				t.Fatalf("exit = %d, want 0; stderr = %q", res.code, res.stderr)
 			}
+
+			// Wait for the supervisor child before the subtest returns:
+			// t.TempDir cleanup otherwise races the child writing tasks/<id>.
+			id := strings.TrimSuffix(res.stdout, "\n")
+			if wait := runCLI(t, os.Environ(), "", "wait", id); wait.code != 0 {
+				t.Fatalf("wait exit = %d, stderr = %q", wait.code, wait.stderr)
+			}
 		})
 	}
 }
