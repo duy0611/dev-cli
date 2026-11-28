@@ -23,8 +23,9 @@ const diffExperimental = "Experimental: the review flow is still being worked ou
 
 func newDiffCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "diff",
-		Short: "Review a container's uncommitted changes with its agent (experimental)",
+		Use:     "diff",
+		Aliases: []string{"d"},
+		Short:   "Review a container's uncommitted changes with its agent (experimental)",
 		Long: "Review a container's uncommitted changes with its agent.\n\n" +
 			diffExperimental,
 		// RunE stops cobra inheriting the root's RunE, which exits 0 for a

@@ -337,7 +337,7 @@ agent's ACP adapter runs inside the container, its protocol travels over the
 pipes, and everything `dev` itself prints goes to stderr. An agent set up this
 way answers @mentions in a Buzz channel, doing its work in the container with
 that container's tools and credentials. The command reference is
-[container](#container).
+[container](#container-alias-c).
 
 The setup, once per container and architecture:
 
@@ -362,7 +362,7 @@ dev workspace buzz-binary --arm64 buzz-linux-arm64 --amd64 buzz-linux-amd64
 ```
 
 A container mounts only the file for its own architecture, read-only, at
-`/usr/local/bin/buzz`. See [dev workspace buzz-binary](#workspace).
+`/usr/local/bin/buzz`. See [dev workspace buzz-binary](#workspace-alias-ws).
 
 **3. Install the adapter and rebuild.** The buzz mount is applied at create or
 rebuild, not when the setting changes, so one rebuild does both. For a generated
@@ -1197,7 +1197,7 @@ copy, so an install step finds the project there. The image needs git for this.
 
 The agent then commits, branches and rebases as it would anywhere, and pushes
 and signs through the ssh relay. Bring its work home with
-[`dev container fetch`](#container):
+[`dev container fetch`](#container-alias-c):
 
 ```sh
 dev container fetch api
@@ -1527,7 +1527,7 @@ merged result on both `up` and `exec`; nothing about the replacement is
 stored, so editing the project file takes effect on the next command. A
 project mounting something of its own elsewhere is untouched — only
 `/var/dev-state` is ever replaced. (For a `dockerComposeFile` project, see
-`--no-persist-state` under [`create`](#container) — the mount does not
+`--no-persist-state` under [`create`](#container-alias-c) — the mount does not
 reliably apply there.)
 
 Plainly: **a container opened directly in VS Code gets no workspace
@@ -1827,7 +1827,13 @@ defaulting to the active workspace.
 Exit codes: `0` success, `1` the work failed, `2` the request was malformed,
 `3` something named does not exist.
 
-### provider
+Top-level commands have short aliases: `dev p` (provider), `dev ws`
+(workspace), `dev c` (container), `dev d` (diff), `dev wt` (worktree) and
+`dev a` (audit). They are exact spellings, not prefixes — no other abbreviation
+resolves — and the canonical name stays primary in the blocks below. Subcommands
+have no aliases.
+
+### provider (alias: p)
 
 ```
 dev provider configure NAME --kind local
@@ -1862,7 +1868,7 @@ records pointing at an engine that has never heard of them. Remove and configure
 again instead — `provider remove` refuses while a workspace names it, which is
 what makes that route safe.
 
-### workspace
+### workspace (alias: ws)
 
 ```
 dev workspace init NAME --provider NAME [--ssh-forward]
@@ -1927,7 +1933,7 @@ image.
 `remove` is refused while the workspace holds containers, running or not.
 Removing the active workspace leaves none active rather than a dangling pointer.
 
-### container
+### container (alias: c)
 
 ```
 dev container create NAME [--folder PATH]...
@@ -2295,7 +2301,7 @@ drop is logged on stderr.
 With `--integration buzz`, if no `buzz` is on the container's `PATH`, `acp` warns on stderr and starts the
 agent anyway. The agent then cannot reply in Buzz.
 
-### worktree
+### worktree (alias: wt)
 
 ```
 dev worktree create NAME --branch B --path P [--repo R] [--base REF]
@@ -2372,7 +2378,7 @@ scaffolding, the branch is the work.
 leaves the checkout and its record. `dev workspace remove` refuses while the
 workspace holds worktrees, as it does for containers.
 
-### diff (experimental)
+### diff (alias: d, experimental)
 
 ```
 dev diff edit NAME [--workspace W]
@@ -2421,7 +2427,7 @@ how you send it.
 | The review is too large for one message | 1 |
 | `--print` with `--agent` or `--new-session` | 2 |
 
-### audit
+### audit (alias: a)
 
 ```
 dev audit [--workspace W] [--container C] [--event E]... [--since D] [--json]

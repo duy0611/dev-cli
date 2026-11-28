@@ -27,8 +27,9 @@ import (
 
 func newContainerCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "container",
-		Short: "Create and run devcontainers",
+		Use:     "container",
+		Aliases: []string{"c"},
+		Short:   "Create and run devcontainers",
 		// RunE stops cobra inheriting the root's RunE, which exits 0 for a
 		// mistyped subcommand.
 		Args: noArgs(),
