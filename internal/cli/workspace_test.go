@@ -128,3 +128,70 @@ func TestWorkspaceInitFromRefusals(t *testing.T) {
 		t.Error("a refused init left a workspace behind")
 	}
 }
+
+func TestWorkspaceSSHAgentTogglesForwarding(t *testing.T) {
+	a, out := newTestApp(t)
+	if err := runProviderConfigure(a, "p", "local", k8s.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runWorkspaceInit(a, "ws", "p", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runWorkspace(t, a, "ssh-agent", "on", "ws"); err != nil {
+		t.Fatalf("ssh-agent on: %v", err)
+	}
+	ws, _ := workspaceRow(t, a, "ws")
+	if !ws.SSHForward {
+		t.Error("ssh agent forwarding is still off")
+	}
+	if !strings.Contains(out.String(), "ssh agent forwarding is on for workspace ws") {
+		t.Errorf("turning it on did not report the change; got:\n%s", out)
+	}
+
+	out.Reset()
+	if err := runWorkspace(t, a, "ssh-agent", "off", "ws"); err != nil {
+		t.Fatalf("ssh-agent off: %v", err)
+	}
+	ws, _ = workspaceRow(t, a, "ws")
+	if ws.SSHForward {
+		t.Error("ssh agent forwarding is still on")
+	}
+	if !strings.Contains(out.String(), "ssh agent forwarding is off for workspace ws") {
+		t.Errorf("turning it off did not report the change; got:\n%s", out)
+	}
+}
+
+func TestWorkspaceSSHAgentRefusals(t *testing.T) {
+	a, _ := newTestApp(t)
+	if err := runProviderConfigure(a, "p", "local", k8s.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runWorkspaceInit(a, "ws", "p", false); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		argv []string
+		want int
+	}{
+		{"bad state", []string{"ssh-agent", "yes", "ws"}, exitUsage},
+		{"missing workspace", []string{"ssh-agent", "on", "nope"}, exitNotFound},
+		{"too few arguments", []string{"ssh-agent", "on"}, exitUsage},
+		{"too many arguments", []string{"ssh-agent", "on", "ws", "extra"}, exitUsage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runWorkspace(t, a, tc.argv...)
+			if got := exitCodeOf(err); got != tc.want {
+				t.Errorf("exit code = %d (%v), want %d", got, err, tc.want)
+			}
+		})
+	}
+
+	ws, _ := workspaceRow(t, a, "ws")
+	if ws.SSHForward {
+		t.Error("a refused command changed the workspace")
+	}
+}

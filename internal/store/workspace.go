@@ -72,6 +72,19 @@ func (s *Store) CloneWorkspace(src string, w model.Workspace) (int, error) {
 	return int(n), nil
 }
 
+// SetSSHForward turns ssh agent forwarding on or off for a workspace. It is
+// the default for every command run in the workspace; a command can still
+// override it with --ssh-agent or --no-ssh-agent.
+func (s *Store) SetSSHForward(workspace string, on bool) error {
+	res, err := s.db.Exec(
+		`UPDATE workspaces SET ssh_forward = ? WHERE name = ?`,
+		boolToInt(on), workspace)
+	if err != nil {
+		return fmt.Errorf("setting ssh agent forwarding on workspace %s: %w", workspace, err)
+	}
+	return requireOneRow(res, ErrNotFound)
+}
+
 // SetBuzzBinaries replaces the workspace's buzz CLI host paths. An empty path
 // clears that architecture.
 func (s *Store) SetBuzzBinaries(workspace, arm64, amd64 string) error {
