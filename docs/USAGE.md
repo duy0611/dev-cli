@@ -1005,10 +1005,11 @@ Five things to know:
   verifies it; only local checking needs a file mapping emails to keys, which
   `dev` cannot write for you.
 
-The workspace setting is a default, not a lock. `--ssh-agent` forwards the
-agent for one command in a workspace that does not, and `--no-ssh-agent` keeps
-it out of one command in a workspace that does — an agent you are about to
-leave unattended, say:
+The workspace setting is a default, not a lock.
+`dev workspace ssh-agent on|off NAME` changes that default for good, and applies
+from the next command. For one command only, `--ssh-agent` forwards the agent in
+a workspace that does not, and `--no-ssh-agent` keeps it out of a workspace that
+does — an agent you are about to leave unattended, say:
 
 ```sh
 dev container exec api --ssh-agent -- git push
@@ -1871,6 +1872,7 @@ dev workspace list
 dev workspace set KEY SPEC
 dev workspace unset KEY
 dev workspace show NAME
+dev workspace ssh-agent on|off NAME
 dev workspace buzz-binary [--arm64 FILE] [--amd64 FILE] [--workspace NAME]
 dev workspace remove NAME
 ```
@@ -1878,9 +1880,10 @@ dev workspace remove NAME
 `--ssh-forward` lets containers reach the ssh agent on your machine, for the
 length of each `dev` command, and signs commits with its first key. See
 [Push to git from inside a container](#push-to-git-from-inside-a-container).
-It is fixed at `init`: there is no flag to change it afterwards. A single
-command can override it with `--ssh-agent` or `--no-ssh-agent`; a workspace that
-needs the other default for good is a new workspace.
+Change it afterwards with `dev workspace ssh-agent on NAME` or
+`dev workspace ssh-agent off NAME`; the new default applies from the next
+command. A single command can still override it with `--ssh-agent` or
+`--no-ssh-agent`.
 
 `--from` starts a workspace as a copy of another: the same provider, the same
 `--ssh-forward` choice, and every setting. `--provider` and `--ssh-forward`

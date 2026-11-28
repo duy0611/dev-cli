@@ -27,6 +27,7 @@ func newWorkspaceCmd(a *app) *cobra.Command {
 		newWorkspaceSetCmd(a),
 		newWorkspaceUnsetCmd(a),
 		newWorkspaceShowCmd(a),
+		newWorkspaceSSHAgentCmd(a),
 		newWorkspaceBuzzCmd(a),
 		newWorkspaceRemoveCmd(a),
 	)
@@ -376,6 +377,47 @@ func newWorkspaceUnsetCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	return cmd
+}
+
+func newWorkspaceSSHAgentCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "ssh-agent on|off NAME",
+		Short: "Turn ssh agent forwarding on or off for a workspace",
+		Long: "Turn ssh agent forwarding on or off for a workspace.\n\n" +
+			"This sets the workspace's default for every command run in it.\n" +
+			"A single command still overrides it with --ssh-agent or\n" +
+			"--no-ssh-agent. Guarded containers are never forwarded an agent,\n" +
+			"whatever the workspace says.",
+		Args: exactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runWorkspaceSSHAgent(a, args[0], args[1])
+		},
+	}
+}
+
+func runWorkspaceSSHAgent(a *app, state, name string) error {
+	var on bool
+	switch state {
+	case "on":
+		on = true
+	case "off":
+		on = false
+	default:
+		return usageErrorf("ssh-agent expects on or off, got %q", state)
+	}
+
+	st, err := a.store()
+	if err != nil {
+		return err
+	}
+	if err := st.SetSSHForward(name, on); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return notFoundErrorf("no such workspace: %s", name)
+		}
+		return err
+	}
+	a.printf("ssh agent forwarding is %s for workspace %s\n", onOff(on), name)
+	return nil
 }
 
 func newWorkspaceShowCmd(a *app) *cobra.Command {

@@ -785,3 +785,34 @@ func TestSetBuzzBinariesRoundTrips(t *testing.T) {
 		t.Errorf("unknown workspace: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestSetSSHForward(t *testing.T) {
+	s := openTest(t)
+	seed(t, s)
+
+	if err := s.SetSSHForward("ws", true); err != nil {
+		t.Fatalf("SetSSHForward on: %v", err)
+	}
+	ws, err := s.GetWorkspace("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ws.SSHForward {
+		t.Error("ssh forwarding was not turned on")
+	}
+
+	if err := s.SetSSHForward("ws", false); err != nil {
+		t.Fatalf("SetSSHForward off: %v", err)
+	}
+	ws, err = s.GetWorkspace("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.SSHForward {
+		t.Error("ssh forwarding was not turned off")
+	}
+
+	if err := s.SetSSHForward("ghost", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetSSHForward on a missing workspace: err = %v, want ErrNotFound", err)
+	}
+}
