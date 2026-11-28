@@ -57,7 +57,9 @@ func newRootCmd(version string) *cobra.Command {
 		Use:   "dev",
 		Short: "Manage devcontainers and the coding agents that run in them",
 		Long: "dev manages devcontainers across providers and workspaces, and runs\n" +
-			"coding agents inside them.",
+			"coding agents inside them.\n\n" +
+			"Top-level commands also answer to short aliases: p (provider), ws\n" +
+			"(workspace), c (container), d (diff), wt (worktree), a (audit).",
 		Version:       version,
 		SilenceErrors: true,
 		SilenceUsage:  true,

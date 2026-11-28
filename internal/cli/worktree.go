@@ -18,10 +18,11 @@ import (
 
 func newWorktreeCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "worktree",
-		Short: "Make and remove git worktree checkouts",
-		Args:  noArgs(),
-		RunE:  groupRunE,
+		Use:     "worktree",
+		Aliases: []string{"wt"},
+		Short:   "Make and remove git worktree checkouts",
+		Args:    noArgs(),
+		RunE:    groupRunE,
 	}
 	cmd.AddCommand(
 		newWorktreeCreateCmd(a),

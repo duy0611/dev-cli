@@ -19,8 +19,9 @@ func newAuditCmd(a *app) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "audit",
-		Short: "Show what dev has done to containers",
+		Use:     "audit",
+		Aliases: []string{"a"},
+		Short:   "Show what dev has done to containers",
 		Long: "Show the audit log: every container dev created, rebuilt, started,\n" +
 			"stopped or removed, every command it ran in one, every kube token it\n" +
 			"minted and every ssh agent relay it opened — oldest first.\n\n" +
