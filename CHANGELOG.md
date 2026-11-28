@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.0](https://github.com/duy0611/dev-cli/compare/v0.26.0...v0.27.0) (2026-11-28)
+
+
+### Features
+
+* **cli:** add short aliases for top-level commands ([004f4c7](https://github.com/duy0611/dev-cli/commit/004f4c7a08ce222b1eb4542bf9c9997b681894e9))
+* **cli:** add workspace ssh-agent on|off ([6eda345](https://github.com/duy0611/dev-cli/commit/6eda345cf4576181983520d22323651641a76d29))
+
 ## [0.26.0](https://github.com/duy0611/dev-cli/compare/v0.25.0...v0.26.0) (2026-11-25)
 
 
