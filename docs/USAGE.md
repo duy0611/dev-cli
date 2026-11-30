@@ -516,20 +516,42 @@ made before modes existed, are accepted as guarded.
 
 A worktree gives a branch its own directory, so an agent can work on it without
 disturbing what you have open. `dev worktree` makes the checkout; a container
-on it is an ordinary `dev container create`, run from inside it.
+on it is an ordinary `dev container create NAME`, which finds the checkout by
+name.
 
 ```
-❯ dev worktree create fix-header --branch fix-header --path ~/wt/fix-header
-worktree fix-header on branch fix-header at ~/wt/fix-header
-run a container on it: cd ~/wt/fix-header && dev container create fix-header
-❯ cd ~/wt/fix-header
+❯ dev worktree create fix-header
+worktree fix-header on branch fix-header at ~/.local/state/dev/worktrees/default/fix-header
+run a container on it: dev container create fix-header
 ❯ dev container create fix-header --generate
 ❯ dev container start-agent fix-header
 ```
 
 Run `worktree create` from inside the repository, or name one with `--repo`.
-`--path` has no default: nothing appears on your disk in a place you did not
-choose.
+The branch is named NAME unless `--branch` says otherwise; pass `--branch` for a
+name NAME cannot express, such as `feat/x`.
+
+The checkout goes to `$DEV_WORKTREE_ROOT/NAME` when that variable is set, and
+otherwise to `worktrees/<workspace>/NAME` under the state directory
+(`~/.local/state/dev`, or `DEV_STATE`). To keep checkouts somewhere you can see
+them, set the variable once in your shell profile:
+
+```sh
+export DEV_WORKTREE_ROOT=~/wt
+```
+
+The shell expands the `~`. The value must be an absolute path: dev refuses a
+relative one, or a literal `~` it has not expanded, with a usage error.
+
+With it set, the same command puts the checkout at `~/wt/fix-header`. The
+examples below assume that setting. `--path` overrides either default for one
+checkout. A relative `--path` is resolved against the current directory, as
+`../feat-x` is in the container example further down. A path that already
+exists is refused.
+
+The env root has no workspace segment, so two workspaces that each want a
+worktree named `fix-header` collide there. The second create is refused because
+the path exists; give it its own `--path`.
 
 git works inside the container. A worktree's `.git` is a file pointing at an
 absolute path in the repository, so `container create` asks git where that
@@ -552,10 +574,10 @@ node_modules/
 new one:
 
 ```
-❯ dev worktree create fix-header --branch fix-header --path ~/wt/fix-header
+❯ dev worktree create fix-header
 worktree fix-header on branch fix-header at ~/wt/fix-header
 copied 3 ignored paths from ~/src/app (.env, .env.local, node_modules/)
-run a container on it: cd ~/wt/fix-header && dev container create fix-header
+run a container on it: dev container create fix-header
 ```
 
 On APFS and on btrfs or xfs the copy is a clone, costing neither time nor disk
@@ -585,7 +607,8 @@ default    fix-header  fix-header  ok        ~/wt/fix-header  fix-header
 
 `CHECKOUT` is read from git every time. `gone` means the checkout was removed
 outside `dev`; `dev worktree remove` still drops the record. `CONTAINERS` names
-the containers whose folder is the checkout.
+the containers whose folder is the checkout. With no worktrees, `list` prints
+`no worktrees; run: dev worktree create NAME`.
 
 A container on a worktree needs a local provider. A pod has no host bind
 mounts, so the paths a worktree depends on cannot resolve there.
@@ -755,8 +778,8 @@ source's image and its agent state. The usual case is a git worktree: a second
 checkout of the same repository, set up the same way.
 
 ```sh
-dev worktree create feat-x --branch feat-x --path ../feat-x
-dev container create feat-x --folder ../feat-x --from web --copy image,state
+dev worktree create feat-x --path ../feat-x
+dev container create feat-x --from web --copy image,state
 ```
 
 Plain `--from` copies three things from the source: its tool list, whether it
@@ -840,7 +863,8 @@ there too. Plain `--from` still works on k8s.
 These are never copied:
 
 - **Mode.** The new container's mode is its own, set by `--mode`.
-- **Folders.** The new container's folders are this command's `--folder` flags.
+- **Folders.** The new container's folders are this command's `--folder` flags
+  or, with neither, the checkout of the worktree named NAME.
 - **Volumes and mounts.** The configuration is rendered afresh for the new
   container, so it gets its own workspace volume, its own state volume and, for a
   worktree, bind mounts for its own checkout. The two containers share nothing on
@@ -1713,7 +1737,9 @@ acts on one workspace. Set the active one, or pass `--workspace NAME`.
 
 **`… would mount everything under it`** — `create` was run from your home
 directory or `/`, or given one as `--folder`. With no `--folder`, `create` uses
-the current directory, so `cd` into the project first, or pass `--folder PATH`.
+the checkout of the worktree named NAME when the workspace has one, and
+otherwise the current directory: `cd` into the project first, or pass
+`--folder PATH`.
 
 **`no devcontainer config in …`** — the folder ships none. Add `--generate`, or
 run it at a terminal and accept the offer.
@@ -1976,7 +2002,12 @@ dev container config show NAME
 ```
 
 **`create`** takes `--folder PATH` or `--no-folder`, never both. With neither,
-the folder is the current directory, and `create` prints which one it used.
+the folder is the checkout of the worktree named NAME when the workspace has
+one, and otherwise the current directory. `create` prints which one it used,
+as `using <path> (worktree NAME)` for a worktree. If that worktree's checkout
+is gone, `create` fails and names the worktree: remove the record with
+`dev worktree remove NAME`, or pass `--folder`. `--no-folder` never looks up a
+worktree.
 The host's root and your home directory are refused as a folder: either would
 mount everything under it. `--folder` may be repeated: the first is the
 primary, and the rest are extra folders (see
@@ -1984,7 +2015,7 @@ primary, and the rest are extra folders (see
 
 | Flag | Meaning |
 |---|---|
-| `--folder` | host folder holding the project; bind-mounted on local, copied in on k8s. Repeatable: the first is the primary, each other appears at `/workspaces/<basename>`. Default: the current directory |
+| `--folder` | host folder holding the project; bind-mounted on local, copied in on k8s. Repeatable: the first is the primary, each other appears at `/workspaces/<basename>`. Default: the checkout of the worktree named NAME if the workspace has one, otherwise the current directory |
 | `--mode` | `guarded`: the folder live, `.git` read-only; `unprotected`: the folder live, `.git` writable (local only); `isolated`: a copy the agent owns. Default `guarded` on local, `isolated` on k8s. Change it later with `rebuild --mode` |
 | `--no-folder` | no host directory at all; work lives in a volume `dev` owns |
 | `--generate` | render a base Ubuntu configuration when the folder ships none |
@@ -2304,31 +2335,35 @@ agent anyway. The agent then cannot reply in Buzz.
 ### worktree (alias: wt)
 
 ```
-dev worktree create NAME --branch B --path P [--repo R] [--base REF]
+dev worktree create NAME [--branch B] [--path P] [--repo R] [--base REF]
                          [--include-file PATH] [--no-herdr] [--workspace W]
 dev worktree list [--all] [--workspace W]
 dev worktree remove NAME [--force] [--workspace W]
 ```
 
 `worktree` makes and removes git worktree checkouts. A container on one is made
-with `dev container create` from inside the checkout, or with `--folder`.
+with `dev container create NAME`, which uses the checkout of the same name, or
+with `--folder`.
 
 **`create`**
 
 | Flag | Meaning |
 |---|---|
 | `--repo` | repository to add the worktree to (default: the one holding the working directory) |
-| `--branch` | branch to check out or create |
-| `--path` | where to create the checkout |
+| `--branch` | branch to check out or create (default: NAME) |
+| `--path` | where to create the checkout (default: `$DEV_WORKTREE_ROOT/NAME`, or `worktrees/<workspace>/NAME` under the state directory) |
 | `--base` | start point for a new branch |
 | `--include-file` | more patterns of ignored files to copy in, on top of the source's `.worktreeinclude` |
 | `--no-herdr` | do not register the checkout with Herdr |
 
-`--branch` and `--path` are required; `--path` has no default, so nothing
-appears on disk somewhere you did not choose. `--base` only has an effect when
-the branch does not already exist — passing it for one that does is a usage
-error, not a silent no-op. A name already taken in the workspace is refused
-before git runs.
+`--branch` defaults to NAME, and `--path` to `$DEV_WORKTREE_ROOT/NAME` when that
+variable is set, otherwise to `worktrees/<workspace>/NAME` under the state
+directory. The fallback is a directory `dev` owns; set `DEV_WORKTREE_ROOT` to
+choose a visible one. The env root has no workspace segment, so the same NAME
+in two workspaces collides there; pass `--path` for the second. A path that
+already exists is refused. `--base` only has an effect when the branch does not
+already exist — passing it for one that does is a usage error, not a silent
+no-op. A name already taken in the workspace is refused before git runs.
 
 Ignored files are copied in from the *source* checkout: the one holding the
 working directory — from inside a linked worktree, that worktree — or the one
@@ -2463,7 +2498,8 @@ cannot be written warns once and never fails the command it belongs to.
 
 | Variable | Meaning |
 |---|---|
-| `DEV_STATE` | the state directory: the SQLite database `dev.db` and the audit log `audit.jsonl`; default `~/.local/state/dev/` |
+| `DEV_STATE` | the state directory: the SQLite database `dev.db` and the audit log `audit.jsonl`; default `~/.local/state/dev/`. Worktree checkouts default to `worktrees/<workspace>/NAME` under it |
+| `DEV_WORKTREE_ROOT` | where `worktree create` puts a checkout when `--path` is not given: `$DEV_WORKTREE_ROOT/NAME`, with no workspace segment. Must be an absolute path; a relative value or a literal `~` is a usage error. Unset, the checkout goes under the state directory. See [Work a branch in its own checkout](#work-a-branch-in-its-own-checkout) |
 | `DOCKER_HOST` | read by `docker`, which `dev` shells out to; how you point at Podman |
 | `SSH_AUTH_SOCK` | your ssh agent, read on the host when a workspace uses `--ssh-forward`. Inside the container it names the relay instead |
 | `KUBECONFIG` | set inside the container, for a command run with `--kube-token`, to the kubeconfig holding the minted token |

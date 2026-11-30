@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/duy0611/dev-cli/internal/gitwt"
@@ -52,11 +53,15 @@ func newWorktreeCreateCmd(a *app) *cobra.Command {
 		Use:   "create NAME",
 		Short: "Add a git worktree checkout",
 		Long: "Add a git worktree checkout.\n\n" +
-			"NAME names the checkout's record. The branch is created from --base when\n" +
-			"it does not exist, and checked out as it is when it does; --path says\n" +
-			"where, and nothing is written anywhere else.\n\n" +
-			"No container is made. Run one on the checkout with dev container create,\n" +
-			"from inside it or with --folder, choosing its mode there.\n\n" +
+			"NAME names the checkout's record. The branch, NAME unless --branch says\n" +
+			"otherwise, is created from --base when it does not exist, and checked\n" +
+			"out as it is when it does. The checkout goes in $DEV_WORKTREE_ROOT/NAME\n" +
+			"when that variable is set, else under dev's state directory, in\n" +
+			"worktrees/WORKSPACE/NAME; --path says where instead. Nothing is written\n" +
+			"anywhere else.\n\n" +
+			"No container is made. dev container create NAME, run with no --folder,\n" +
+			"uses this checkout when a worktree of that name exists, choosing its\n" +
+			"mode there; --folder names another folder.\n\n" +
 			"Ignored files the source checkout's .worktreeinclude lists — .env files,\n" +
 			"node_modules — are copied into the new one; --include-file adds patterns\n" +
 			"on top. The source is the checkout the command runs from, or --repo.",
@@ -68,8 +73,8 @@ func newWorktreeCreateCmd(a *app) *cobra.Command {
 	addWorkspaceFlag(cmd, &workspace)
 	cmd.Flags().StringVar(&opts.repo, "repo", "",
 		"repository to add the worktree to (default: the one holding the working directory)")
-	cmd.Flags().StringVar(&opts.branch, "branch", "", "branch to check out or create")
-	cmd.Flags().StringVar(&opts.path, "path", "", "where to create the checkout")
+	cmd.Flags().StringVar(&opts.branch, "branch", "", "branch to check out or create (default: NAME)")
+	cmd.Flags().StringVar(&opts.path, "path", "", "where to create the checkout (default: $DEV_WORKTREE_ROOT/NAME, else under dev's state directory)")
 	cmd.Flags().StringVar(&opts.base, "base", "", "start point for a new branch")
 	cmd.Flags().StringVar(&opts.includeFile, "include-file", "",
 		"more ignored-file patterns to copy in, on top of the source's "+wtseed.FileName)
@@ -82,12 +87,7 @@ func runWorktreeCreate(ctx context.Context, a *app, workspace, name string, opts
 		return usageError(err)
 	}
 	if opts.branch == "" {
-		return usageErrorf("--branch is required")
-	}
-	if opts.path == "" {
-		// No default: dev would have to invent a directory on the operator's
-		// disk.
-		return usageErrorf("--path is required; it says where the checkout goes")
+		opts.branch = name
 	}
 	// First, before the store is opened or anything is created. The resolved
 	// repository is checked, not the working directory: with --repo given, cwd
@@ -145,6 +145,16 @@ func runWorktreeCreate(ctx context.Context, a *app, workspace, name string, opts
 		return usageErrorf("worktree %s already exists in workspace %s", name, wsName)
 	}
 
+	if opts.path == "" {
+		if opts.path, err = defaultWorktreePath(wsName, name); err != nil {
+			return err
+		}
+	}
+	// git runs from the repository's common directory, so a relative path
+	// would mean something different to it than to the stat below.
+	if opts.path, err = filepath.Abs(opts.path); err != nil {
+		return usageError(err)
+	}
 	if _, err := os.Stat(opts.path); err == nil {
 		return usageErrorf("%s already exists; --path must name a directory to create",
 			xpath.Shorten(opts.path))
@@ -197,8 +207,23 @@ func runWorktreeCreate(ctx context.Context, a *app, workspace, name string, opts
 		a.printf("copied %d ignored %s from %s (%s)\n", len(copied), noun,
 			xpath.Shorten(source), strings.Join(copied, ", "))
 	}
-	a.printf("run a container on it: cd %s && dev container create %s\n", xpath.Shorten(path), name)
+	a.printf("run a container on it: dev container create %s\n", name)
 	return nil
+}
+
+// defaultWorktreePath is <root>/name.
+func defaultWorktreePath(workspace, name string) (string, error) {
+	root := os.Getenv("DEV_WORKTREE_ROOT")
+	if root == "" {
+		state, err := store.StateDir()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(state, "worktrees", workspace)
+	} else if !filepath.IsAbs(root) {
+		return "", usageErrorf("DEV_WORKTREE_ROOT must be an absolute path: %s", root)
+	}
+	return filepath.Join(root, name), nil
 }
 
 // rollback removes a checkout a failed create left behind. --force, since it
@@ -292,7 +317,7 @@ func runWorktreeList(ctx context.Context, a *app, workspace string, all bool) er
 		return err
 	}
 	if len(rows) == 0 {
-		a.printf("no worktrees; run: dev worktree create NAME --branch B --path P\n")
+		a.printf("no worktrees; run: dev worktree create NAME\n")
 		return nil
 	}
 

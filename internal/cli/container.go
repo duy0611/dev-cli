@@ -102,8 +102,10 @@ func newContainerCreateCmd(a *app) *cobra.Command {
 		Use:   "create NAME",
 		Short: "Create a container and start it",
 		Long: "Create a container and start it.\n\n" +
-			"The folder is --folder, or the current directory when neither --folder\n" +
-			"nor --no-folder is given; the host's root and your home are refused.\n" +
+			"The folder is --folder. When neither --folder nor --no-folder is given it\n" +
+			"is the checkout of the worktree named NAME, if there is one (see dev\n" +
+			"worktree create), else the current directory; the host's root and your\n" +
+			"home are refused.\n" +
 			"--folder may be repeated: the first is the primary, whose configuration\n" +
 			"the container is built from, and each other appears at\n" +
 			"/workspaces/<basename>, guarded or isolated as the primary is. A\n" +
@@ -160,7 +162,7 @@ func newContainerCreateCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	cmd.Flags().StringArrayVar(&folders, "folder", nil,
-		"host folder holding the project (default: the current directory); repeat for more folders, the first is the primary")
+		"host folder holding the project (default: the checkout of the worktree named NAME, else the current directory); repeat for more folders, the first is the primary")
 	cmd.Flags().Var(modeFlag{&opts.mode}, "mode",
 		"guarded (the folder live, .git read-only), unprotected (the folder live, .git writable) or isolated (a copy the agent owns)")
 	cmd.Flags().BoolVar(&opts.noStart, "no-start", false, "record the container without starting it")
@@ -187,6 +189,29 @@ func newContainerCreateCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+// defaultFolder is the checkout of the worktree called name, when the workspace
+// has one, else the current directory.
+func (a *app) defaultFolder(wsName, name string) (folder string, fromWorktree bool, err error) {
+	st, err := a.store()
+	if err != nil {
+		return "", false, err
+	}
+	w, err := st.GetWorktree(wsName, name)
+	switch {
+	case err == nil:
+		if _, serr := os.Stat(w.Path); serr != nil {
+			return "", false, usageErrorf("worktree %s's checkout %s is gone; "+
+				"remove the record with dev worktree remove %s, or pass --folder", name, w.Path, name)
+		}
+		return w.Path, true, nil
+	case errors.Is(err, store.ErrNotFound):
+		cwd, err := os.Getwd()
+		return cwd, false, err
+	default:
+		return "", false, err
+	}
+}
+
 func runContainerCreate(ctx context.Context, a *app, workspace, name, folder string, opts createOpts) error {
 	if err := xpath.ValidateName(name); err != nil {
 		return usageError(err)
@@ -194,15 +219,7 @@ func runContainerCreate(ctx context.Context, a *app, workspace, name, folder str
 	if (folder != "" || len(opts.extraFolders) > 0) && opts.noFolder {
 		return usageErrorf("--folder and --no-folder contradict each other")
 	}
-	defaulted := false
-	if folder == "" && !opts.noFolder {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		folder, defaulted = cwd, true
-	}
-	if !opts.noFolder {
+	if folder != "" {
 		if err := refuseBroadFolder(folder); err != nil {
 			return err
 		}
@@ -228,6 +245,17 @@ func runContainerCreate(ctx context.Context, a *app, workspace, name, folder str
 	wsName, err := a.workspaceName(workspace)
 	if err != nil {
 		return err
+	}
+	defaulted, worktreeDefault := false, false
+	if folder == "" && !opts.noFolder {
+		var err error
+		if folder, worktreeDefault, err = a.defaultFolder(wsName, name); err != nil {
+			return err
+		}
+		defaulted = true
+		if err := refuseBroadFolder(folder); err != nil {
+			return err
+		}
 	}
 	mode, err := a.modeFor(wsName, opts)
 	if err != nil {
@@ -310,7 +338,9 @@ func runContainerCreate(ctx context.Context, a *app, workspace, name, folder str
 			return err
 		}
 		sortFolders(extras)
-		if defaulted {
+		if worktreeDefault {
+			a.printf("using %s (worktree %s)\n", xpath.Shorten(source), name)
+		} else if defaulted {
 			a.printf("using %s (the current directory)\n", xpath.Shorten(source))
 		}
 	}

@@ -816,3 +816,16 @@ func TestSetSSHForward(t *testing.T) {
 		t.Errorf("SetSSHForward on a missing workspace: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestStateDirHonoursDevState(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DEV_STATE", dir)
+	got, err := StateDir()
+	if err != nil || got != dir {
+		t.Fatalf("StateDir = %q, %v; want %q", got, err, dir)
+	}
+	p, err := DefaultPath()
+	if err != nil || p != filepath.Join(dir, "dev.db") {
+		t.Fatalf("DefaultPath = %q, %v", p, err)
+	}
+}

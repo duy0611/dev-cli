@@ -16,15 +16,23 @@ type Store struct {
 	db *sql.DB
 }
 
-// DefaultPath returns the database location, honouring DEV_STATE.
+// StateDir returns the directory dev keeps its state in, honouring DEV_STATE.
+func StateDir() (string, error) {
+	if dir := os.Getenv("DEV_STATE"); dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locating the home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", "dev"), nil
+}
+
+// DefaultPath returns the database location, under StateDir.
 func DefaultPath() (string, error) {
-	dir := os.Getenv("DEV_STATE")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("locating the home directory: %w", err)
-		}
-		dir = filepath.Join(home, ".local", "state", "dev")
+	dir, err := StateDir()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, "dev.db"), nil
 }
