@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/duy0611/dev-cli/compare/v0.27.0...v0.28.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** default worktree branch and path, find the worktree in container create ([1b7209e](https://github.com/duy0611/dev-cli/commit/1b7209e3ffabce1516f41a2edb5849c7ca2e6ee7))
+
 ## [0.27.0](https://github.com/duy0611/dev-cli/compare/v0.26.0...v0.27.0) (2026-11-28)
 
 
