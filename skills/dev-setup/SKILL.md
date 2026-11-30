@@ -56,6 +56,25 @@ path is stored, so `rebuild` re-reads it. `--config` is refused with
 `.devcontainer/` the project does have. `agents.yaml` paths such as `./skills/x`
 resolve relative to that file, so skills can live in the sibling directory too.
 
+**Setup steps after create (install a tool, trust a config).** Use
+`templates/script/` instead of the plain template. The sibling folder is not
+mounted into the container, so a script beside `devcontainer.json` cannot be
+reached; the `Dockerfile` copies `post-create.sh` into the image and
+`"postCreateCommand": ["post-create.sh", "${containerWorkspaceFolder}"]` runs
+it. Notes:
+
+- Never hardcode `/workspaces/<project>`; a worktree container mounts at
+  `/workspaces/<name>`. Use `${containerWorkspaceFolder}`.
+- The script is baked into the image: after editing it, run
+  `dev container rebuild <name> --accept-config`.
+- `--tools` applies to generated configs only. In a hand-written
+  `devcontainer.json` add features instead; verified here:
+  `ghcr.io/devcontainers/features/node:1`, `.../github-cli:1` and
+  `ghcr.io/anthropics/devcontainer-features/claude-code:1`. Anything else
+  (mise, for one) is installed in the script.
+- `mise trust` lets the project's `mise.toml` run code. Read the file, and tell
+  the user what it does, before putting `mise trust` in the script.
+
 For a catalog-only container instead, skip the `devcontainer.json` and use
 `--generate --tools node,gh,claude-code`; the generated configuration is stored
 in dev's database (`DEV_STATE`, default `~/.local/state/dev`), not in the
@@ -108,9 +127,42 @@ dev container shell <name>
   for a generated config; in the project's `devcontainer.json` otherwise).
 - Change tools later: `dev container rebuild <name> --tools +helm,-yq`
   (generated containers only).
+- `rebuild` stops with "configuration is not the one it was built from" when
+  the config file changed. Show the user what changed, then pass
+  `--accept-config`.
+- A create that fails partway can leave a recorded container ("already
+  exists"). `dev container remove <name>`, then create again.
+- Verify with `dev container exec`: the tools you installed, `git status`,
+  and for a mise project `mise doctor` and `mise exec -- <tool> --version`. In
+  an unprotected or isolated container, also make a throwaway commit, then
+  remove it.
+- Credentials are per workspace: set one (`dev workspace set KEY SPEC`)
+  before `start-agent`.
 - First create builds the image and can take minutes.
 - Remove: `dev container remove <name>` (`--keep-state` keeps agent state, local
   only). The project folder is never touched.
+
+## 5a. A container per git worktree (local provider)
+
+Reuse the main container's config for each worktree:
+
+```sh
+dev worktree create <name> --base main      # branch <name>, checkout under dev's state dir
+dev container create <name> --from <main-container> [--mode unprotected]
+```
+
+- With no `--folder`, `create` uses the worktree of that name. The container
+  mounts only that checkout, at `/workspaces/<name>`; dev mounts the main
+  repository's `.git` at its host path, so commits land in the shared repo.
+- `--from` carries over settings and the config path. A config kept outside the
+  folder (layout b) is used as is. A `postCreateCommand` runs per container, so
+  tool installs repeat.
+- `--copy image` skips the build only when the configurations match; after
+  changing the `Dockerfile` or `devcontainer.json` expect a build.
+- Ignored files such as `.env` are copied only if listed in the source's
+  `.worktreeinclude`.
+- Remove in order: `dev container remove <name>`, `dev worktree remove <name>`
+  (it keeps the branch), then `git branch -D <name>` if it is disposable.
 
 ## 6. Guarded-mode git note
 
@@ -143,6 +195,10 @@ This container may be guarded, with `.git` mounted read-only:
 | `Read-only file system` on git | guarded mode working as designed; step 6 |
 | agent not installed | add it to tools (generated) or `devcontainer.json`, then `dev container rebuild <name>` |
 | `agents.yaml: X is not installed ...; skipping` | add that agent to the image, or ignore |
+| `detected dubious ownership` from git | the mount is owned by uid 0: `sudo git config --system --add safe.directory '*'` in `post-create.sh`. Not `--global`: dev's gitconfig is on a volume not writable during `postCreateCommand` |
+| `configuration is not the one it was built from` | review the change, then `dev container rebuild <name> --accept-config` |
+| `container X already exists` after a failed create | `dev container remove X`, then create again |
+| setup script works in the main container, fails in a worktree one | a hardcoded `/workspaces/<project>`; use `${containerWorkspaceFolder}` |
 | `workspaceMount`/`workspaceFolder` refused | guarded mode forbids them; remove from `devcontainer.json` |
 | k8s (experimental) `ImagePullBackOff` | create a pull secret, `dev provider configure P --image-pull-secret NAME` |
 
