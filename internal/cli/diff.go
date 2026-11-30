@@ -90,7 +90,7 @@ func newDiffCompleteCmd(a *app) *cobra.Command {
 	cmd.Flags().BoolVar(&printMsg, "print", false,
 		"print the message on stdout instead of running an agent")
 	addContainerArg(cmd)
-	_ = cmd.RegisterFlagCompletionFunc("agent", completeAgents)
+	_ = cmd.RegisterFlagCompletionFunc("agent", completePromptAgents)
 	return cmd
 }
 

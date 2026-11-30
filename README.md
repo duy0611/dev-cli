@@ -67,7 +67,8 @@ dev completion fish | source           # fish
 
 The names are read from your database when you press TAB, so completion never
 creates one. `--workspace` scopes the container and worktree names: put it
-before the name you are completing.
+before the name you are completing. `dev audit --container` is the exception,
+offering every workspace's containers because its log spans them all.
 
 ## Concepts
 

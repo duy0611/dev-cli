@@ -1853,7 +1853,9 @@ defaulting to the active workspace.
 With the generated completion script loaded (`dev completion bash|zsh|fish`,
 see the README), `dev` completes subcommands, flags, and the names of existing
 workspaces, containers and worktrees. `--workspace` scopes the container and
-worktree names, so give it before the name you are completing.
+worktree names, so give it before the name you are completing; `dev audit`
+is the exception, offering every workspace's containers unless `--workspace`
+is given, because its log spans them all.
 
 Exit codes: `0` success, `1` the work failed, `2` the request was malformed,
 `3` something named does not exist.

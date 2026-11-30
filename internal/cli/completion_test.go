@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,13 +19,7 @@ func completeProbe(t *testing.T, a *app, argv ...string) ([]string, string) {
 	t.Helper()
 
 	var out bytes.Buffer
-	root := newRootCmd("test")
-	root.AddCommand(
-		newProviderCmd(a), newWorkspaceCmd(a), newContainerCmd(a),
-		newWorktreeCmd(a), newDiffCmd(a), newAuditCmd(a),
-	)
-	root.SilenceErrors = true
-	root.SilenceUsage = true
+	root := newFullRoot(a)
 	root.SetOut(&out)
 	root.SetErr(&out)
 	root.SetArgs(append([]string{"__complete"}, argv...))
@@ -82,7 +77,7 @@ func seedCompletions(t *testing.T, a *app) {
 
 func assertCandidates(t *testing.T, got []string, directive string, want ...string) {
 	t.Helper()
-	if strings.Join(got, ",") != strings.Join(want, ",") {
+	if !slices.Equal(got, want) {
 		t.Errorf("candidates = %v, want %v", got, want)
 	}
 	if directive != ":4" {
@@ -171,8 +166,27 @@ func TestCompleteFlagsNamingExistingObjects(t *testing.T) {
 	got, directive = completeProbe(t, a, "workspace", "init", "--provider", "")
 	assertCandidates(t, got, directive, "p")
 
+	// audit reads across every workspace by default, so a bare
+	// `--container <TAB>` offers all of them; a typed --workspace narrows it.
 	got, directive = completeProbe(t, a, "audit", "--container", "")
-	assertCandidates(t, got, directive, "api", "web")
+	assertCandidates(t, got, directive, "billing", "api", "web")
+
+	got, directive = completeProbe(t, a, "audit", "--workspace", "prod", "--container", "")
+	assertCandidates(t, got, directive, "billing")
+}
+
+func TestCompleteDiffAgentOffersOnlyPromptAgents(t *testing.T) {
+	a, _ := newTestApp(t)
+	seedCompletions(t, a)
+
+	// `diff complete` starts the agent with a message; codex has no prompt
+	// mode and is refused, so it must not be offered.
+	got, directive := completeProbe(t, a, "diff", "complete", "--agent", "")
+	assertCandidates(t, got, directive, "claude", "hermes", "opencode")
+
+	// An interactive agent accepts every agent this build knows.
+	got, directive = completeProbe(t, a, "container", "start-agent", "--agent", "")
+	assertCandidates(t, got, directive, "claude", "codex", "hermes", "opencode")
 }
 
 func TestCompleteSSHAgentStateThenWorkspace(t *testing.T) {
@@ -191,13 +205,26 @@ func TestCompleteSSHAgentStateThenWorkspace(t *testing.T) {
 
 func TestCompletionCreatesNoState(t *testing.T) {
 	a, _ := newTestApp(t)
-	dir := os.Getenv("DEV_STATE")
 
-	// A TAB on a fresh machine must not create the database or its directory.
+	// The parent exists but the state directory does not, so this catches the
+	// directory being created, not just the database.
+	dir := filepath.Join(t.TempDir(), "missing", "dev")
+	t.Setenv("DEV_STATE", dir)
+
 	got, directive := completeProbe(t, a, "workspace", "use", "")
 	assertCandidates(t, got, directive)
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("completion created the state directory: %v", err)
+	}
 
-	if _, err := os.Stat(filepath.Join(dir, "dev.db")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("completion touched the database: %v", err)
+	// The default location under $HOME is left alone too.
+	home := t.TempDir()
+	t.Setenv("DEV_STATE", "")
+	t.Setenv("HOME", home)
+
+	got, directive = completeProbe(t, a, "container", "start", "")
+	assertCandidates(t, got, directive)
+	if _, err := os.Stat(filepath.Join(home, ".local", "state", "dev")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("completion created the default state directory: %v", err)
 	}
 }
