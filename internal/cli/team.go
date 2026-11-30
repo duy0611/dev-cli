@@ -95,6 +95,9 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 		"stop a worker after this long")
 	cmd.Flags().StringVar(&o.agentName, "agent-name", "",
 		"the agent's name in Herdr (default: the container name)")
+	addContainerArg(cmd)
+	_ = cmd.RegisterFlagCompletionFunc("lead", completeTeamTools)
+	_ = cmd.RegisterFlagCompletionFunc("workers", completeTeamTools)
 	return cmd
 }
 
@@ -420,6 +423,7 @@ func newContainerTeamCmd(a *app) *cobra.Command {
 	addWorkspaceFlag(list, &workspace)
 	list.Flags().StringVar(&runID, "run", "",
 		"show only this run's tasks (default: every run and the newest run's tasks)")
+	addContainerArg(list)
 
 	var (
 		logWorkspace string
@@ -447,6 +451,7 @@ func newContainerTeamCmd(a *app) *cobra.Command {
 	logs.Flags().StringVar(&logTask, "task", "",
 		"read this task (default: the run's running task, or its most recent one)")
 	logs.Flags().BoolVarP(&follow, "follow", "f", false, "keep printing new output until the task finishes")
+	addContainerArg(logs)
 
 	cmd.AddCommand(list, logs, newContainerTeamTierCmd(a))
 	return cmd
@@ -655,6 +660,11 @@ func newContainerTeamTierCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(set, unset, list)
+	// The tool is the first positional everywhere in this group; `set` and
+	// `unset` take TIER=MODEL after it, which has no stored names to offer.
+	for _, c := range []*cobra.Command{set, unset, list} {
+		c.ValidArgsFunction = completeArgAt(0, completeTeamTools)
+	}
 	return cmd
 }
 

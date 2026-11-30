@@ -86,4 +86,27 @@ func OpenDefault() (*Store, error) {
 	return Open(path)
 }
 
+// OpenExisting opens the database at DefaultPath only when the file is already
+// there, read-only and without migrating. Completion runs on every TAB, where
+// creating the state directory or rewriting the schema would be a side effect
+// of pressing tab.
+func OpenExisting() (*Store, error) {
+	path, err := DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+
+	// Read-only, so a missing table (an older schema than this binary) fails
+	// the query instead of being migrated from a completion.
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(1000)")
+	if err != nil {
+		return nil, fmt.Errorf("opening %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(1)
+	return &Store{db: db}, nil
+}
+
 func (s *Store) Close() error { return s.db.Close() }

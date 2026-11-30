@@ -29,7 +29,7 @@ func newProviderCmd(a *app) *cobra.Command {
 }
 
 func newProviderRemoveCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "remove NAME",
 		Short: "Remove an unreferenced provider",
 		Long: "Remove a provider.\n\n" +
@@ -40,6 +40,8 @@ func newProviderRemoveCmd(a *app) *cobra.Command {
 			return runProviderRemove(a, args[0])
 		},
 	}
+	addProviderArg(cmd)
+	return cmd
 }
 
 func runProviderRemove(a *app, name string) error {

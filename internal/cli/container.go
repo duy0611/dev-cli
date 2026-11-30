@@ -186,6 +186,11 @@ func newContainerCreateCmd(a *app) *cobra.Command {
 		"with --from, also reuse the source's built image and/or a copy of its state volume: image, state or image,state (local provider, not isolated)")
 	cmd.Flags().BoolVar(&opts.allowPrivileged, "allow-privileged", false,
 		"let the configuration ask for privileged mode, the engine socket, host namespaces or a mount of / or your home")
+	// The row's name is a worktree's when one of that name exists: create then
+	// uses its checkout as the folder. A new name is still allowed.
+	addWorktreeArg(cmd)
+	_ = cmd.RegisterFlagCompletionFunc("folder", completeDirectories)
+	_ = cmd.RegisterFlagCompletionFunc("from", completeContainers)
 	return cmd
 }
 
@@ -937,6 +942,7 @@ func newContainerStartCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1050,6 +1056,7 @@ func newContainerStopCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1080,6 +1087,7 @@ func newContainerRemoveCmd(a *app) *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "forget the container even if the engine removal fails")
 	cmd.Flags().BoolVar(&keepState, "keep-state", false,
 		"keep the agent-state volume for a container of the same name to reattach (local provider only)")
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1384,6 +1392,7 @@ func newContainerRebuildCmd(a *app) *cobra.Command {
 		"remove a folder from a guarded or unprotected container; repeatable")
 	cmd.Flags().Var(modeFlag{&mode}, "mode",
 		"change the container's mode: guarded, unprotected, or isolated (one way)")
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1408,6 +1417,7 @@ func newContainerLogsCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "keep printing new output")
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1432,6 +1442,7 @@ func newContainerSyncCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1495,6 +1506,7 @@ func newContainerShellCmd(a *app) *cobra.Command {
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeTokenFlag(cmd, &kubeToken)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -1595,6 +1607,7 @@ func newContainerExecCmd(a *app) *cobra.Command {
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeTokenFlag(cmd, &kubeToken)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addContainerArg(cmd)
 	return cmd
 }
 

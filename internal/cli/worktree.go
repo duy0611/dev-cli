@@ -79,6 +79,8 @@ func newWorktreeCreateCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&opts.includeFile, "include-file", "",
 		"more ignored-file patterns to copy in, on top of the source's "+wtseed.FileName)
 	cmd.Flags().BoolVar(&opts.noHerdr, "no-herdr", false, "do not register the checkout with Herdr")
+	_ = cmd.RegisterFlagCompletionFunc("repo", completeDirectories)
+	_ = cmd.RegisterFlagCompletionFunc("path", completeDirectories)
 	return cmd
 }
 
@@ -392,6 +394,7 @@ func newWorktreeRemoveCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	cmd.Flags().BoolVar(&force, "force", false, "remove the checkout even with uncommitted work in it")
+	addWorktreeArg(cmd)
 	return cmd
 }
 

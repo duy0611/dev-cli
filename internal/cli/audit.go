@@ -39,6 +39,8 @@ func newAuditCmd(a *app) *cobra.Command {
 	cmd.Flags().StringSliceVar(&events, "event", nil, "only these events (repeatable, or comma-separated)")
 	cmd.Flags().StringVar(&f.since, "since", "", "only records since a duration ago (24h) or an RFC 3339 time")
 	cmd.Flags().BoolVar(&f.json, "json", false, "print the matching records as raw JSON lines")
+	_ = cmd.RegisterFlagCompletionFunc("workspace", completeWorkspaces)
+	_ = cmd.RegisterFlagCompletionFunc("container", completeContainers)
 	return cmd
 }
 
