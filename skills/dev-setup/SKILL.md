@@ -56,6 +56,29 @@ path is stored, so `rebuild` re-reads it. `--config` is refused with
 `.devcontainer/` the project does have. `agents.yaml` paths such as `./skills/x`
 resolve relative to that file, so skills can live in the sibling directory too.
 
+**Skills from agents.yaml.** List each under `skills:` as either a public
+repository (`- git: <url>`, with `path:` or `paths:` for a subdirectory; the
+image needs git) or a local directory holding a `SKILL.md` (`- path: <dir>`).
+For a local one:
+
+- `path` is relative to the `agents.yaml` file. `~` is not expanded: it is read
+  as a folder named `~` and `create` fails. A `..` path works, so a skill kept
+  elsewhere on the host, such as `../../.claude/skills/<name>` from a sibling
+  folder two levels below home, is read from its live location. Count the `..`
+  for where the sibling folder is.
+- The directory is copied at `create` and `rebuild`, not kept in sync: after
+  editing a skill on the host, `dev container rebuild <name>` re-reads the
+  same file and refreshes it.
+- Which `agents.yaml` applies is fixed at create, and `rebuild` has no
+  `--agent-config`. To add one to an existing container, `remove --keep-state`
+  and `create` it again with the flag; a container made with `--from` inherits
+  the source's choice.
+- A symlink in the source is copied as a symlink and can dangle in the
+  container; point `path` at the real directory.
+- Claude reads them from `$CLAUDE_CONFIG_DIR/skills` (`/var/dev-state/claude/skills`
+  in the container), not `~/.claude/skills`. Verify there.
+- Agents not installed in the image are skipped with a notice.
+
 **Setup steps after create (install a tool, trust a config).** Use
 `templates/script/` instead of the plain template. The sibling folder is not
 mounted into the container, so a script beside `devcontainer.json` cannot be
