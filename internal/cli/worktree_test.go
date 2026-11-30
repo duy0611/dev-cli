@@ -11,6 +11,8 @@ import (
 	"github.com/duy0611/dev-cli/internal/gitwt"
 	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/provider/k8s"
+	"github.com/duy0611/dev-cli/internal/store"
+	"github.com/duy0611/dev-cli/internal/xpath"
 )
 
 func requireGit(t *testing.T) {
@@ -902,4 +904,299 @@ func containerOn(t *testing.T, a *app, name, path string, opts createOpts) model
 		t.Fatal(err)
 	}
 	return c
+}
+
+// --- defaults ---------------------------------------------------------------
+
+func TestWorktreeCreateBranchDefaultsToTheName(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	opts := checkoutOpts(repo, filepath.Join(t.TempDir(), "wt"))
+	opts.branch = ""
+
+	if err := runWorktreeCreate(t.Context(), a, "", "fix-header", opts); err != nil {
+		t.Fatalf("worktree create: %v", err)
+	}
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := st.GetWorktree("ws", "fix-header")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Branch != "fix-header" {
+		t.Errorf("branch = %q, want the name", w.Branch)
+	}
+	if !gitwt.BranchExists(t.Context(), repo, "fix-header") {
+		t.Error("branch fix-header was not created")
+	}
+}
+
+func TestWorktreeCreateRejectsBaseWithADefaultedExistingBranch(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	gitIn(t, repo, "branch", "feat")
+	opts := checkoutOpts(repo, filepath.Join(t.TempDir(), "wt"))
+	opts.branch, opts.base = "", "HEAD"
+
+	err := runWorktreeCreate(t.Context(), a, "", "feat", opts)
+	if err == nil {
+		t.Fatal("worktree create accepted --base for a defaulted, existing branch")
+	}
+	if got := exitCodeOf(err); got != exitUsage {
+		t.Errorf("exit code = %d, want %d", got, exitUsage)
+	}
+	if !strings.Contains(err.Error(), "--base has no effect on feat") {
+		t.Errorf("error %q does not name --base", err)
+	}
+}
+
+func TestWorktreeCreatePathDefaultsUnderDevWorktreeRoot(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	root := filepath.Join(t.TempDir(), "nested", "roots")
+	t.Setenv("DEV_WORKTREE_ROOT", root)
+	opts := checkoutOpts(repo, "")
+	opts.branch = ""
+
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", opts); err != nil {
+		t.Fatalf("worktree create: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "feat", ".git")); err != nil {
+		t.Errorf("no checkout under DEV_WORKTREE_ROOT: %v", err)
+	}
+}
+
+func TestWorktreeCreatePathDefaultsUnderTheStateDirectory(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	t.Setenv("DEV_WORKTREE_ROOT", "")
+	opts := checkoutOpts(repo, "")
+	opts.branch = ""
+
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", opts); err != nil {
+		t.Fatalf("worktree create: %v", err)
+	}
+	state, err := store.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(state, "worktrees", "ws", "feat", ".git")); err != nil {
+		t.Errorf("no checkout under the state directory: %v", err)
+	}
+}
+
+func TestWorktreeCreateRefusesAnExistingDefaultedPath(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	root := t.TempDir()
+	t.Setenv("DEV_WORKTREE_ROOT", root)
+	if err := os.Mkdir(filepath.Join(root, "feat"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts := checkoutOpts(repo, "")
+	opts.branch = ""
+
+	err := runWorktreeCreate(t.Context(), a, "", "feat", opts)
+	if got := exitCodeOf(err); got != exitUsage {
+		t.Fatalf("exit code = %d (%v), want %d", got, err, exitUsage)
+	}
+}
+
+// --- container create finds the worktree -------------------------------------
+
+func TestContainerCreateWithoutAFolderUsesTheWorktreeOfTheSameName(t *testing.T) {
+	requireGit(t)
+	a, out := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	path := filepath.Join(t.TempDir(), "wt")
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", checkoutOpts(repo, path)); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	out.Reset()
+
+	c := createFolderless(t, a, "feat")
+	want, err := xpath.Resolve(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Source != want {
+		t.Errorf("source = %q, want the worktree %q", c.Source, want)
+	}
+	if !strings.Contains(out.String(), "(worktree feat)") || strings.Contains(out.String(), "current directory") {
+		t.Errorf("output = %q, want the worktree line", out)
+	}
+}
+
+func TestContainerCreateExplicitFolderBeatsTheWorktree(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	path := filepath.Join(t.TempDir(), "wt")
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", checkoutOpts(repo, path)); err != nil {
+		t.Fatal(err)
+	}
+	other := initRepo(t)
+
+	c := containerOn(t, a, "feat", other, createOpts{})
+	want, _ := xpath.Resolve(other)
+	if c.Source != want {
+		t.Errorf("source = %q, want the explicit folder %q", c.Source, want)
+	}
+}
+
+func TestContainerCreateWithoutAWorktreeUsesTheCurrentDirectory(t *testing.T) {
+	requireGit(t)
+	a, out := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	t.Chdir(repo)
+
+	c := createFolderless(t, a, "api")
+	want, _ := xpath.Resolve(repo)
+	if c.Source != want {
+		t.Errorf("source = %q, want the current directory %q", c.Source, want)
+	}
+	if !strings.Contains(out.String(), "(the current directory)") {
+		t.Errorf("output = %q, want the cwd line", out)
+	}
+}
+
+// createFolderless runs container create with no --folder and returns the
+// record.
+func createFolderless(t *testing.T, a *app, name string) model.Container {
+	t.Helper()
+	if err := runContainerCreate(t.Context(), a, "", name, "",
+		createOpts{generate: true, noStart: true, tools: []string{"yq"}}); err != nil {
+		t.Fatalf("container create %s: %v", name, err)
+	}
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.GetContainer("ws", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestWorktreeCreateRelativePath(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	base := t.TempDir()
+	t.Chdir(base)
+
+	if err := runWorktreeCreate(t.Context(), a, "", "rp", checkoutOpts(repo, "rel/rp")); err != nil {
+		t.Fatalf("worktree create: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "rel", "rp", ".git")); err != nil {
+		t.Errorf("checkout not relative to the working directory: %v", err)
+	}
+}
+
+func TestWorktreeCreateRefusesANonAbsoluteRoot(t *testing.T) {
+	for _, root := range []string{"wtroot", "~/wt"} {
+		t.Run(root, func(t *testing.T) {
+			requireGit(t)
+			a, _ := newTestApp(t)
+			seedWorkspace(t, a)
+			repo := initRepo(t)
+			cwd := t.TempDir()
+			t.Chdir(cwd)
+			t.Setenv("DEV_WORKTREE_ROOT", root)
+			opts := checkoutOpts(repo, "")
+			opts.branch = ""
+
+			err := runWorktreeCreate(t.Context(), a, "", "feat", opts)
+			if got := exitCodeOf(err); got != exitUsage {
+				t.Fatalf("exit code = %d (%v), want %d", got, err, exitUsage)
+			}
+			if want := "DEV_WORKTREE_ROOT must be an absolute path: " + root; err.Error() != want {
+				t.Errorf("error = %q, want %q", err, want)
+			}
+			if entries, _ := os.ReadDir(cwd); len(entries) != 0 {
+				t.Errorf("created %v in the working directory", entries)
+			}
+			if gitwt.BranchExists(t.Context(), repo, "feat") {
+				t.Error("a branch was created")
+			}
+		})
+	}
+}
+
+func TestContainerCreateStaleWorktreeRecord(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	path := filepath.Join(t.TempDir(), "wt")
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", checkoutOpts(repo, path)); err != nil {
+		t.Fatal(err)
+	}
+	resolved, _ := xpath.Resolve(path)
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+
+	err := runContainerCreate(t.Context(), a, "", "feat", "",
+		createOpts{generate: true, noStart: true, tools: []string{"yq"}})
+	want := "worktree feat's checkout " + resolved + " is gone; remove the record with dev worktree remove feat, or pass --folder"
+	if exitCodeOf(err) != exitUsage || err == nil || err.Error() != want {
+		t.Fatalf("err = %v (exit %d), want usage %q", err, exitCodeOf(err), want)
+	}
+}
+
+func TestContainerCreateNoFolderIgnoresTheWorktree(t *testing.T) {
+	requireGit(t)
+	a, out := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", checkoutOpts(repo, filepath.Join(t.TempDir(), "wt"))); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+
+	if err := runContainerCreate(t.Context(), a, "", "feat", "",
+		createOpts{noFolder: true, generate: true, noStart: true, tools: []string{"yq"}}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := a.store()
+	c, err := st.GetContainer("ws", "feat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Source != "" || strings.Contains(out.String(), "worktree") {
+		t.Errorf("source = %q, output %q; want no folder", c.Source, out)
+	}
+}
+
+// Flag conflicts are reported before the workspace is looked at.
+func TestContainerCreateReportsFlagConflictsBeforeTheWorkspace(t *testing.T) {
+	a, _ := newTestApp(t)
+
+	for _, ws := range []string{"", "nope"} {
+		err := runContainerCreate(t.Context(), a, ws, "x", "",
+			createOpts{configFile: "/nonexistent", generate: true})
+		if err == nil || exitCodeOf(err) != exitUsage || !strings.Contains(err.Error(), "--config supplies") {
+			t.Errorf("workspace %q: err = %v (exit %d), want the --config conflict", ws, err, exitCodeOf(err))
+		}
+	}
 }
