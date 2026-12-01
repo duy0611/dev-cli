@@ -151,6 +151,19 @@ func IDs() []string {
 	return out
 }
 
+// PromptIDs lists the agents that can start with a message, sorted: the ones
+// whose --agent accepts a prompt.
+func PromptIDs() []string {
+	out := make([]string, 0, len(registry))
+	for id, a := range registry {
+		if a.Prompt != nil {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Configurable lists the agents an agents.yaml can configure, in sorted order.
 func Configurable() []Agent {
 	var out []Agent

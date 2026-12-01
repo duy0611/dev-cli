@@ -39,6 +39,7 @@ func newContainerFetchCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
 	return cmd
 }
 

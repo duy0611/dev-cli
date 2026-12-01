@@ -35,7 +35,7 @@ func newWorkspaceCmd(a *app) *cobra.Command {
 }
 
 func newWorkspaceRemoveCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "remove NAME",
 		Short: "Remove an empty workspace",
 		Long: "Remove a workspace and its settings.\n\n" +
@@ -47,6 +47,8 @@ func newWorkspaceRemoveCmd(a *app) *cobra.Command {
 			return runWorkspaceRemove(a, args[0])
 		},
 	}
+	addWorkspaceArg(cmd)
+	return cmd
 }
 
 func runWorkspaceRemove(a *app, name string) error {
@@ -136,6 +138,8 @@ func newWorkspaceInitCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "", "workspace to copy the provider and settings from")
 	cmd.Flags().BoolVar(&sshForward, "ssh-forward", false,
 		"reach the host's ssh agent from containers, for the length of each command")
+	_ = cmd.RegisterFlagCompletionFunc("provider", completeProviders)
+	_ = cmd.RegisterFlagCompletionFunc("from", completeWorkspaces)
 	return cmd
 }
 
@@ -237,7 +241,7 @@ func activateIfNone(a *app, st *store.Store, name string) error {
 }
 
 func newWorkspaceUseCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "use NAME",
 		Short: "Set the active workspace",
 		Args:  exactArgs(1),
@@ -256,6 +260,8 @@ func newWorkspaceUseCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
+	addWorkspaceArg(cmd)
+	return cmd
 }
 
 func newWorkspaceListCmd(a *app) *cobra.Command {
@@ -380,7 +386,7 @@ func newWorkspaceUnsetCmd(a *app) *cobra.Command {
 }
 
 func newWorkspaceSSHAgentCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "ssh-agent on|off NAME",
 		Short: "Turn ssh agent forwarding on or off for a workspace",
 		Long: "Turn ssh agent forwarding on or off for a workspace.\n\n" +
@@ -393,6 +399,8 @@ func newWorkspaceSSHAgentCmd(a *app) *cobra.Command {
 			return runWorkspaceSSHAgent(a, args[0], args[1])
 		},
 	}
+	addSSHAgentArg(cmd)
+	return cmd
 }
 
 func runWorkspaceSSHAgent(a *app, state, name string) error {
@@ -421,7 +429,7 @@ func runWorkspaceSSHAgent(a *app, state, name string) error {
 }
 
 func newWorkspaceShowCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "show NAME",
 		Short: "Show a workspace's settings",
 		Long: "Show a workspace's settings.\n\n" +
@@ -435,6 +443,8 @@ func newWorkspaceShowCmd(a *app) *cobra.Command {
 			return runWorkspaceShow(a, args[0])
 		},
 	}
+	addWorkspaceArg(cmd)
+	return cmd
 }
 
 func runWorkspaceShow(a *app, name string) error {
@@ -480,4 +490,5 @@ func runWorkspaceShow(a *app, name string) error {
 // container-scoped commands.
 func addWorkspaceFlag(cmd *cobra.Command, target *string) {
 	cmd.Flags().StringVar(target, "workspace", "", "workspace to act on (default: the active one)")
+	_ = cmd.RegisterFlagCompletionFunc("workspace", completeWorkspaces)
 }

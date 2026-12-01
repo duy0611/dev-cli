@@ -54,6 +54,22 @@ Requires Go 1.26 or newer to build. At runtime you need:
 | [`op`](https://developer.1password.com/docs/cli/) | only if you use `op://` settings |
 | `secret-tool` (libsecret) | only if you use `keyring:` settings |
 
+## Shell completion
+
+`dev` completes subcommands, flags, and the names of existing workspaces,
+containers and worktrees. Load the generated script once per shell:
+
+```sh
+source <(dev completion bash)          # bash
+source <(dev completion zsh)           # zsh
+dev completion fish | source           # fish
+```
+
+The names are read from your database when you press TAB, so completion never
+creates one. `--workspace` scopes the container and worktree names: put it
+before the name you are completing. `dev audit --container` is the exception,
+offering every workspace's containers because its log spans them all.
+
 ## Concepts
 
 **Provider** — where containers run: `local` on your own engine, `k8s` in a

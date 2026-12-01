@@ -57,6 +57,7 @@ func newContainerConfigCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(show, &workspace)
+	addContainerArg(show)
 
 	cmd.AddCommand(show)
 	return cmd

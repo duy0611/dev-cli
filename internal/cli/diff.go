@@ -56,6 +56,7 @@ func newDiffEditCmd(a *app) *cobra.Command {
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
 	return cmd
 }
 
@@ -88,6 +89,8 @@ func newDiffCompleteCmd(a *app) *cobra.Command {
 		"start a new session instead of continuing the agent's last")
 	cmd.Flags().BoolVar(&printMsg, "print", false,
 		"print the message on stdout instead of running an agent")
+	addContainerArg(cmd)
+	_ = cmd.RegisterFlagCompletionFunc("agent", completePromptAgents)
 	return cmd
 }
 

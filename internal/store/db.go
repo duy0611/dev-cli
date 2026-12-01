@@ -4,6 +4,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -47,7 +48,7 @@ func Open(path string) (*Store, error) {
 
 	// Takes the write lock at transaction start, so concurrent invocations wait
 	// instead of failing with SQLITE_BUSY partway through.
-	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", dsn(path, "_txlock=immediate&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
@@ -84,6 +85,37 @@ func OpenDefault() (*Store, error) {
 		return nil, err
 	}
 	return Open(path)
+}
+
+// OpenExisting opens the database at DefaultPath only when the file is already
+// there, read-only and without migrating. Completion runs on every TAB, where
+// creating the state directory or rewriting the schema would be a side effect
+// of pressing tab.
+func OpenExisting() (*Store, error) {
+	path, err := DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+
+	// Read-only, so a missing table (an older schema than this binary) fails
+	// the query instead of being migrated from a completion. The lock wait is
+	// short on purpose: a TAB is best-effort, and a running command's write
+	// lock must not freeze the shell for seconds.
+	db, err := sql.Open("sqlite", dsn(path, "mode=ro&_pragma=busy_timeout(200)"))
+	if err != nil {
+		return nil, fmt.Errorf("opening %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(1)
+	return &Store{db: db}, nil
+}
+
+// dsn renders a SQLite URI for path. Escaping it keeps a state directory that
+// holds '?' or '#' a path rather than a query or fragment.
+func dsn(path, query string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath() + "?" + query
 }
 
 func (s *Store) Close() error { return s.db.Close() }

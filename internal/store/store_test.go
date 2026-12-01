@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -29,6 +30,36 @@ func seed(t *testing.T, s *Store) {
 	}
 	if err := s.CreateWorkspace(model.Workspace{Name: "ws", ProviderName: "local"}); err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
+	}
+}
+
+func TestStatePathWithURISyntaxCharacters(t *testing.T) {
+	// A '?' or '#' in the state path must stay part of the path, not turn into
+	// a query or fragment; both openings build a file: URI from it.
+	dir := filepath.Join(t.TempDir(), "state?x#y")
+	t.Setenv("DEV_STATE", dir)
+
+	s, err := OpenDefault()
+	if err != nil {
+		t.Fatalf("OpenDefault: %v", err)
+	}
+	if err := s.PutProvider(model.Provider{Name: "local", Kind: model.KindLocal}); err != nil {
+		t.Fatalf("PutProvider: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dev.db")); err != nil {
+		t.Fatalf("database is not at the escaped path: %v", err)
+	}
+
+	ro, err := OpenExisting()
+	if err != nil {
+		t.Fatalf("OpenExisting: %v", err)
+	}
+	defer func() { _ = ro.Close() }()
+	if _, err := ro.GetProvider("local"); err != nil {
+		t.Errorf("read-only open did not reach the same database: %v", err)
 	}
 }
 

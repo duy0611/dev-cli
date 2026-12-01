@@ -54,6 +54,8 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 		"which agent to run ("+strings.Join(agent.IDs(), ", ")+")")
 	cmd.Flags().StringVar(&agentName, "agent-name", "",
 		"the agent's name in Herdr (default: the container name)")
+	addContainerArg(cmd)
+	_ = cmd.RegisterFlagCompletionFunc("agent", completeAgents)
 	return cmd
 }
 

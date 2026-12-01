@@ -117,6 +117,8 @@ func newContainerACPCmd(a *app) *cobra.Command {
 	cmd.Flags().BoolVar(&printHarness, "print-harness", false,
 		"print a shell script that runs this command and exit; without NAME, a generic one that reads the "+
 			"container and workspace from DEV_ACP_CONTAINER and DEV_ACP_WORKSPACE (--agent and --trace set its defaults)")
+	addContainerArg(cmd)
+	_ = cmd.RegisterFlagCompletionFunc("agent", completeAgents)
 	return cmd
 }
 
