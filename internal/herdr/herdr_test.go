@@ -45,21 +45,63 @@ func TestUnavailableWhenNotInstalled(t *testing.T) {
 	}
 }
 
-func TestOpenReturnsTheWorkspaceID(t *testing.T) {
-	log := fakeHerdr(t, `printf '{"workspace_id":"7f2a"}\n'`+"\nexit 0\n")
+// Trimmed from herdr 0.9.5.
+const openOutput = `{"id":"cli:worktree:open","result":{"already_open":false,` +
+	`"type":"worktree_opened","workspace":{"label":"feat","workspace_id":"wE"},` +
+	`"worktree":{"branch":"feat","open_workspace_id":"wE","path":"/home/u/wt/feat"}}}`
 
-	id, err := Open(t.Context(), "/home/u/wt/feat")
+func TestOpenReturnsTheWorkspaceID(t *testing.T) {
+	log := fakeHerdr(t, "printf '%s\\n' '"+openOutput+"'\nexit 0\n")
+
+	id, err := Open(t.Context(), "/home/u/repo", "/home/u/wt/feat")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if id != "7f2a" {
-		t.Errorf("id = %q, want 7f2a", id)
+	if id != "wE" {
+		t.Errorf("id = %q, want wE", id)
 	}
 	argv := readLog(t, log)
-	for _, want := range []string{"worktree", "open", "--path", "/home/u/wt/feat"} {
+	for _, want := range []string{"worktree", "open", "--cwd", "/home/u/repo", "--path", "/home/u/wt/feat"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("argv %q is missing %q", argv, want)
 		}
+	}
+}
+
+// Trimmed from herdr 0.9.5.
+const listOutput = `{"id":"cli:worktree:list","result":{"type":"worktree_list","worktrees":[` +
+	`{"branch":"main","open_workspace_id":"w8","path":"/home/u/repo"},` +
+	`{"branch":"feat","open_workspace_id":"wE","path":"/home/u/wt/feat"},` +
+	`{"branch":"idle","path":"/home/u/wt/idle"}]}}`
+
+func TestLookupFindsTheWorkspaceOnAPath(t *testing.T) {
+	log := fakeHerdr(t, "printf '%s\\n' '"+listOutput+"'\nexit 0\n")
+
+	if id := Lookup(t.Context(), "/home/u/repo", "/home/u/wt/feat"); id != "wE" {
+		t.Errorf("id = %q, want wE", id)
+	}
+	argv := readLog(t, log)
+	for _, want := range []string{"worktree", "list", "--cwd", "/home/u/repo"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv %q is missing %q", argv, want)
+		}
+	}
+}
+
+func TestLookupIsEmptyForACheckoutNotOpen(t *testing.T) {
+	fakeHerdr(t, "printf '%s\\n' '"+listOutput+"'\nexit 0\n")
+
+	for _, path := range []string{"/home/u/wt/idle", "/home/u/wt/other"} {
+		if id := Lookup(t.Context(), "/home/u/repo", path); id != "" {
+			t.Errorf("Lookup(%s) = %q, want empty", path, id)
+		}
+	}
+}
+
+func TestLookupIsEmptyWhenHerdrFails(t *testing.T) {
+	fakeHerdr(t, "exit 1\n")
+	if id := Lookup(t.Context(), "/home/u/repo", "/home/u/wt/feat"); id != "" {
+		t.Errorf("id = %q, want empty", id)
 	}
 }
 
@@ -67,7 +109,7 @@ func TestOpenReturnsTheWorkspaceID(t *testing.T) {
 func TestOpenToleratesUnparsableOutput(t *testing.T) {
 	fakeHerdr(t, "printf 'opened\\n'\nexit 0\n")
 
-	id, err := Open(t.Context(), "/home/u/wt/feat")
+	id, err := Open(t.Context(), "/home/u/repo", "/home/u/wt/feat")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

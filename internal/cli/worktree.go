@@ -183,7 +183,7 @@ func runWorktreeCreate(ctx context.Context, a *app, workspace, name string, opts
 	herdrWS := ""
 	if !opts.noHerdr && herdr.Available(ctx) {
 		// Best effort: a failed Herdr view is not a failed command.
-		if herdrWS, err = herdr.Open(ctx, path); err != nil {
+		if herdrWS, err = herdr.Open(ctx, repo, path); err != nil {
 			warnf(a, "%v (the checkout is fine; it is not in the Herdr sidebar)", err)
 		}
 	}
@@ -427,6 +427,12 @@ func runWorktreeRemove(ctx context.Context, a *app, workspace, name string, forc
 			"remove them first with dev container remove", name, len(on), strings.Join(on, ", "))
 	}
 
+	// Herdr lists only checkouts git still knows, so ask before git removes it.
+	herdrWS := w.HerdrWorkspace
+	if herdrWS == "" && herdr.Available(ctx) {
+		herdrWS = herdr.Lookup(ctx, w.Repo, w.Path)
+	}
+
 	// Before the row, so a refusal from git leaves the record intact and the
 	// command retryable.
 	if err := gitwt.Remove(ctx, w.Repo, w.Path, force); err != nil {
@@ -437,7 +443,7 @@ func runWorktreeRemove(ctx context.Context, a *app, workspace, name string, forc
 	}
 
 	// Herdr last and best-effort, as on create.
-	if err := herdr.Close(ctx, w.HerdrWorkspace); err != nil {
+	if err := herdr.Close(ctx, herdrWS); err != nil {
 		warnf(a, "%v (the checkout is gone; its Herdr workspace may linger)", err)
 	}
 	a.printf("worktree %s removed; branch %s kept\n", name, w.Branch)

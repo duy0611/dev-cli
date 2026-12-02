@@ -27,23 +27,56 @@ func Available(ctx context.Context) bool {
 	return exec.CommandContext(ctx, herdrBin, "status", "server").Run() == nil
 }
 
-// Open registers an existing checkout as a Herdr workspace and returns its ID.
-// An unparsable answer is not an error: a missing ID only leaves a stale
-// sidebar entry.
-func Open(ctx context.Context, path string) (string, error) {
+// Open registers an existing checkout of repo as a Herdr workspace and returns
+// its ID. An unparsable answer is not an error: a missing ID only leaves a
+// stale sidebar entry.
+func Open(ctx context.Context, repo, path string) (string, error) {
+	// Without --cwd, Herdr resolves the repository from its focused pane.
 	out, err := exec.CommandContext(ctx, herdrBin,
-		"worktree", "open", "--path", path).Output()
+		"worktree", "open", "--cwd", repo, "--path", path).Output()
 	if err != nil {
 		return "", fmt.Errorf("herdr worktree open: %w", err)
 	}
 
 	var res struct {
-		WorkspaceID string `json:"workspace_id"`
+		Result struct {
+			Workspace struct {
+				WorkspaceID string `json:"workspace_id"`
+			} `json:"workspace"`
+		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(firstJSONLine(string(out))), &res); err != nil {
 		return "", nil
 	}
-	return res.WorkspaceID, nil
+	return res.Result.Workspace.WorkspaceID, nil
+}
+
+// Lookup returns the ID of the Herdr workspace open on a checkout of repo, or
+// "" when there is none or Herdr cannot say.
+func Lookup(ctx context.Context, repo, path string) string {
+	out, err := exec.CommandContext(ctx, herdrBin,
+		"worktree", "list", "--cwd", repo).Output()
+	if err != nil {
+		return ""
+	}
+
+	var res struct {
+		Result struct {
+			Worktrees []struct {
+				Path            string `json:"path"`
+				OpenWorkspaceID string `json:"open_workspace_id"`
+			} `json:"worktrees"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(firstJSONLine(string(out))), &res); err != nil {
+		return ""
+	}
+	for _, w := range res.Result.Worktrees {
+		if w.Path == path {
+			return w.OpenWorkspaceID
+		}
+	}
+	return ""
 }
 
 // Close removes the Herdr workspace. It does not touch the checkout, which git
