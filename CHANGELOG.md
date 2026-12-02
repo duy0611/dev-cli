@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.29.0](https://github.com/duy0611/dev-cli/compare/v0.28.0...v0.29.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** complete workspace, container and worktree names ([6b048d4](https://github.com/duy0611/dev-cli/commit/6b048d4051e557d454dc7e2803492ad4a4d20757))
+* **cli:** complete workspace, container and worktree names ([4268740](https://github.com/duy0611/dev-cli/commit/42687401f7c11ed6c3b1eda3bc0b04068daac79d))
+
+
+### Bug Fixes
+
+* **cli:** complete audit across workspaces and only prompt agents ([f95b922](https://github.com/duy0611/dev-cli/commit/f95b9222489fa52d0f17491d7b2a6f26bdeae3f8))
+* **herdr:** record the workspace id so worktree remove closes it ([11b02a8](https://github.com/duy0611/dev-cli/commit/11b02a85ae20038648ea213d91ff40b0b38c6c0a))
+* **store:** escape the database path and shorten the completion lock wait ([2dd84b0](https://github.com/duy0611/dev-cli/commit/2dd84b0366a6381aee57b6e1c8332595f80cd37a))
+
 ## [0.28.0](https://github.com/duy0611/dev-cli/compare/v0.27.0...v0.28.0) (2026-11-30)
 
 
