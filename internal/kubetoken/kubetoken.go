@@ -1,5 +1,5 @@
-// Package kubetoken mints a short-lived ServiceAccount token on the host and
-// wraps it in a kubeconfig a container can use.
+// Package kubetoken builds a kubeconfig a container can use: a short-lived
+// ServiceAccount token minted on the host, or one host context copied whole.
 //
 // Every call names its context explicitly, since a fallback to the current
 // context would succeed silently against the wrong cluster.
@@ -124,6 +124,67 @@ func Mint(ctx context.Context, r Request) (Token, error) {
 	return Token{Kubeconfig: kc, Expiry: expiry(token)}, nil
 }
 
+// Copied is one host context, credentials included, ready for the container.
+type Copied struct {
+	// Kubeconfig holds the operator's credential and must never be logged.
+	Kubeconfig []byte
+	// Exec is the user's exec plugin command, empty when there is none.
+	Exec string
+	// HostPaths names the user fields that point at a host file --flatten
+	// does not inline.
+	HostPaths []string
+}
+
+// Copy reads one context from the host kubeconfig with its cluster and user.
+func Copy(ctx context.Context, kubeContext string) (Copied, error) {
+	// --flatten inlines certificate data; a path would name a host file.
+	view, err := kubectl(ctx, "--context", kubeContext, "config", "view",
+		"--minify", "--flatten", "-o", "json")
+	if err != nil {
+		return Copied{}, fmt.Errorf("reading context %s: %w", kubeContext, err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(view), &doc); err != nil {
+		return Copied{}, fmt.Errorf("reading context %s: parsing kubectl config view: %w", kubeContext, err)
+	}
+	if n := len(entries(doc, "contexts")); n != 1 {
+		return Copied{}, fmt.Errorf("reading context %s: expected one context in the minified view, found %d",
+			kubeContext, n)
+	}
+	doc["current-context"] = kubeContext
+
+	var c Copied
+	if users := entries(doc, "users"); len(users) == 1 {
+		user, _ := users[0]["user"].(map[string]any)
+		if e, ok := user["exec"].(map[string]any); ok {
+			c.Exec, _ = e["command"].(string)
+			if c.Exec == "" {
+				c.Exec = "an exec plugin"
+			}
+		}
+		for _, k := range []string{"tokenFile", "client-certificate", "client-key"} {
+			if v, _ := user[k].(string); v != "" {
+				c.HostPaths = append(c.HostPaths, k)
+			}
+		}
+	}
+	if c.Kubeconfig, err = yaml.Marshal(doc); err != nil {
+		return Copied{}, err
+	}
+	return c, nil
+}
+
+func entries(doc map[string]any, key string) []map[string]any {
+	list, _ := doc[key].([]any)
+	var out []map[string]any
+	for _, e := range list {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // clusterOf picks the one cluster entry from a minified view. The user is
 // dropped so the operator's own credentials never reach the container.
 func clusterOf(view string) (map[string]any, error) {
@@ -188,7 +249,7 @@ func expiry(token string) time.Time {
 
 func kubectl(ctx context.Context, args ...string) (string, error) {
 	if _, err := exec.LookPath(kubectlBin); err != nil {
-		return "", errors.New("kubectl is not installed on this host; --kube-token mints the token with it")
+		return "", errors.New("kubectl is not installed on this host; --kube-token and --kube-context read the kubeconfig with it")
 	}
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, kubectlBin, args...)
