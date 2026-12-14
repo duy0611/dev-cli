@@ -21,6 +21,7 @@ command. For what `dev` *is* and how it fits together, read the
   - [Declare a project's agent setup](#declare-a-projects-agent-setup)
   - [Commit a devcontainer.json that also works under dev](#commit-a-devcontainerjson-that-also-works-under-dev)
   - [Query a cluster from inside a container](#query-a-cluster-from-inside-a-container)
+  - [Give a container your own access to one cluster](#give-a-container-your-own-access-to-one-cluster)
   - [Run a workspace in Kubernetes](#run-a-workspace-in-kubernetes)
   - [See what ran, and when](#see-what-ran-and-when)
   - [Clean up](#clean-up)
@@ -968,8 +969,10 @@ what follows is how to live with it.
   When a token is needed instead, use a fine-grained personal access token
   scoped to the one repository, with the shortest expiry that fits.
 - **Kubernetes:** `--kube-token`, minted for a ServiceAccount bound to the
-  narrowest role that does the job — never a copied kubeconfig. On the k8s
-  provider, leave the pod's own ServiceAccount unbound.
+  narrowest role that does the job. `--kube-context` copies your own access to
+  one cluster instead; use it only when a ServiceAccount cannot do the job, and
+  remove it with `dev container kube-clear` when done. On the k8s provider,
+  leave the pod's own ServiceAccount unbound.
 - **Logging in inside the container:** `claude /login` and `opencode auth login`
   store a long-lived token on the container's state volume. Prefer a workspace
   setting: it is revocable at the issuer and resolved fresh on every command.
@@ -1633,7 +1636,55 @@ does not, though the file is still there; on a k8s-provider pod that keeps it on
 the pod's own in-cluster credentials. Those are the token of the provider's
 `serviceAccount` — the namespace's `default` account when unset, which holds no
 permissions unless someone has bound some to it. Leave that account unbound,
-and `--kube-token` stays the only way a container gains cluster access.
+and `--kube-token` and `--kube-context` stay the only ways a container gains
+cluster access.
+
+### Give a container your own access to one cluster
+
+Sometimes a ServiceAccount is not enough: the agent needs to do what you can do
+on a cluster, for a while. `--kube-context` copies one context from your
+kubeconfig — its cluster and your credentials for it — into the container. The
+other contexts in your kubeconfig, and their credentials, stay on the host.
+That is the difference from running the agent on your laptop, where it reaches
+all of them.
+
+Prefer `--kube-token` when it will do. What `--kube-context` hands over is
+**your identity** on that cluster, and a client certificate or static token in
+it **does not expire on its own**. Removing it is your job:
+
+```
+$ dev container start-agent api --kube-context
+context: prod-eu
+dev: copied context prod-eu into api; remove it with: dev container kube-clear api
+...
+$ dev container kube-clear api
+removed the kubeconfig from api
+```
+
+The flag alone asks which context, with `fzf` when it is installed.
+`--kube-context=NAME` names it and asks nothing, so it works without a terminal;
+the `=` is required. It works on `shell`, `exec`, `start-agent` and
+`start-agent-team`, and not together with `--kube-token`.
+
+`dev` runs `kubectl config view --minify --flatten` for that context on the
+host, so certificate data is inlined rather than left as host paths, and writes
+the result to the same `/tmp/dev-kube/config` as `--kube-token`. `KUBECONFIG`
+points there only for commands run with the flag. `dev` warns, and copies
+anyway, when the context:
+
+- **authenticates through an exec plugin** (`aws`, `gke-gcloud-auth-plugin`,
+  `kubelogin`): the container needs that command and a login of its own for it.
+- **names a host file** in its user (`tokenFile`, a certificate path): that path
+  means nothing in the container.
+
+`kube-clear` removes the file. Sessions started with the flag lose cluster
+access on their next `kubectl` call. The credential itself stays valid at the
+cluster; `kube-clear` removes only the container's copy. A rebuild discards the
+file too, since it lives outside the state volume.
+
+**One file, two flags.** `--kube-token` and `--kube-context` write the same
+file, so the last one wins for every session using it. A `--kube-context` after
+a `--kube-token` turns every token session into your full identity.
 
 ### Run a workspace in Kubernetes
 
@@ -1671,7 +1722,8 @@ dev container exec api -- git pull
 ### See what ran, and when
 
 Every container `dev` creates, rebuilds, starts, stops or removes, every command
-it runs in one, every kube token it mints and every ssh agent relay it opens is
+it runs in one, every kube token it mints or kube context it copies and every
+ssh agent relay it opens is
 written to an audit log on the host, beside the database. No container can
 reach it, so an agent cannot edit the record of what it did.
 
@@ -1986,14 +2038,15 @@ dev container rebuild NAME [--no-cache] [--tools LIST] [--accept-config]
                           [--add-folder PATH]... [--remove-folder PATH]...
                           [--mode guarded|unprotected|isolated]
 dev container logs NAME [-f]
-dev container shell NAME [--kube-token] [--ssh-agent|--no-ssh-agent]
-dev container exec NAME [--kube-token] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
-dev container start-agent NAME [--agent claude|codex|hermes|opencode] [--agent-name NAME] [--kube-token] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+dev container shell NAME [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent]
+dev container exec NAME [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
+dev container kube-clear NAME
+dev container start-agent NAME [--agent claude|codex|hermes|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container start-agent-team NAME --lead claude|opencode [--lead-model MODEL|TIER]
                                 --workers claude|opencode --worker ROLE[=MODEL|TIER]...
                                 [--tier TIER=MODEL]...
                                 [--worker-max-turns N] [--worker-timeout DURATION]
-                                [--agent-name NAME] [--kube-token] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+                                [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container acp [NAME] [--workspace W] [--agent claude|codex|hermes|opencode] [--pass-env NAME]...
                        [--integration buzz] [--ssh-agent|--no-ssh-agent] [--trace FILE] [--print-harness]
                        [-- COMMAND [ARGS...]]
@@ -2181,6 +2234,17 @@ exit 2 — and a host `kubectl`. `shell` and `exec` refuse a stopped container
 before asking anything; `start-agent` asks before it starts one. See
 [Query a cluster from inside a container](#query-a-cluster-from-inside-a-container).
 
+**`--kube-context`**, on the same commands, copies one context from the host
+kubeconfig, credentials included, to the same file and sets `KUBECONFIG` for
+the command. Alone it asks which context and needs a terminal; `=CONTEXT` names
+it and does not. `--kube-context=` with no name, or both `--kube-token` and
+`--kube-context`, is exit 2. `shell` and `exec` refuse a stopped container
+first; `start-agent` asks before it starts one. See
+[Give a container your own access to one cluster](#give-a-container-your-own-access-to-one-cluster).
+
+**`kube-clear`** removes the kubeconfig either flag wrote. A stopped container
+is exit 3.
+
 **`--ssh-agent`** and **`--no-ssh-agent`**, on `shell`, `exec` and
 `start-agent`, override the workspace's `--ssh-forward` for that one command:
 the first forwards the agent even if the workspace does not, the second keeps
@@ -2209,7 +2273,7 @@ different tools; all workers are the same tool.
 
 A role is not checked against the model, and `dev` does not validate model
 names. Arguments after `--` go to the lead unchanged, so a lead flag such as
-`--continue` belongs there. `--kube-token`, `--ssh-agent` and `--no-ssh-agent`
+`--continue` belongs there. `--kube-token`, `--kube-context`, `--ssh-agent` and `--no-ssh-agent`
 behave as they do on `start-agent`. A lead or a worker that is not installed in
 the image is reported before the session starts, naming the project's
 configuration.
@@ -2292,6 +2356,7 @@ with no rebuild offer.
 | `--print-harness` | print a script that runs this command, then exit. With NAME: a fixed script for that container, after checking it exists. Without NAME: a generic script that reads `DEV_ACP_CONTAINER`, `DEV_ACP_WORKSPACE`, and optionally `DEV_ACP_AGENT` and `DEV_ACP_TRACE`; `--agent` and `--trace` then set the defaults for the last two. Carries `--integration`, `--pass-env` and the ssh flags given. Touches no container |
 | `--ssh-agent`, `--no-ssh-agent` | as on `start-agent` |
 | `--kube-token` | refused, exit 2: it asks for a cluster and namespace at a terminal, and stdin here is the protocol. Use `start-agent --kube-token` |
+| `--kube-context` | refused, exit 2. Use `start-agent --kube-context` |
 | `-- COMMAND` | run this in place of the agent's adapter. The adapter's own environment still applies |
 
 | `--agent` | Adapter (argv in the container) | Also set | Catalog entry |
@@ -2488,7 +2553,7 @@ container, event, and a summary. See
 | `--json` | the matching records as raw JSON lines, for `jq` |
 
 Events: `create`, `rebuild`, `start`, `stop`, `remove`, `exec`, `shell`,
-`start-agent`, `start-agent-team`, `team-tier-set`, `team-tier-unset`, `kube-token`, `relay`, `sync`, `refused` for
+`start-agent`, `start-agent-team`, `team-tier-set`, `team-tier-unset`, `kube-token`, `kube-context`, `kube-clear`, `relay`, `sync`, `refused` for
 a command a guard stopped (with the reason — `escape`, `drift` or `git` — and
 what it found), and `accept-config` for a rebuild told to take a changed
 configuration (with what changed).
@@ -2509,7 +2574,7 @@ cannot be written warns once and never fails the command it belongs to.
 | `DEV_WORKTREE_ROOT` | where `worktree create` puts a checkout when `--path` is not given: `$DEV_WORKTREE_ROOT/NAME`, with no workspace segment. Must be an absolute path; a relative value or a literal `~` is a usage error. Unset, the checkout goes under the state directory. See [Work a branch in its own checkout](#work-a-branch-in-its-own-checkout) |
 | `DOCKER_HOST` | read by `docker`, which `dev` shells out to; how you point at Podman |
 | `SSH_AUTH_SOCK` | your ssh agent, read on the host when a workspace uses `--ssh-forward`. Inside the container it names the relay instead |
-| `KUBECONFIG` | set inside the container, for a command run with `--kube-token`, to the kubeconfig holding the minted token |
+| `KUBECONFIG` | set inside the container, for a command run with `--kube-token` or `--kube-context`, to the kubeconfig it wrote |
 | `DEV_SMOKE_K8S_CONTEXT` | turns on the Kubernetes half of `make smoke` |
 | `DEV_SMOKE_REGISTRY` | the other half of that switch; both must be set |
 | `DEV_SMOKE_K8S_NAMESPACE` | optional, default `default` |

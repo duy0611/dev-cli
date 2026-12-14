@@ -60,7 +60,7 @@ func addKubeFlags(cmd *cobra.Command, f *kubeFlags) {
 		"mint a short-lived service account token on the host and point KUBECONFIG at it")
 	cmd.Flags().Var(kubeContextValue{f}, "kube-context",
 		"copy one context from the host kubeconfig, credentials included, and point KUBECONFIG at it; "+
-			"=NAME skips the question")
+			"=`CONTEXT` names it and skips the question")
 	cmd.Flags().Lookup("kube-context").NoOptDefVal = askKubeContext
 	_ = cmd.RegisterFlagCompletionFunc("kube-context", completeKubeContexts)
 }
