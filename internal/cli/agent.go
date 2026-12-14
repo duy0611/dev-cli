@@ -33,7 +33,7 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 			"The agent has to be installed in the image already. This tool does not\n" +
 			"edit a project's devcontainer.json, so installing one means adding it\n" +
 			"there and rebuilding.",
-		Args:                  minArgs(1),
+		Args:                  nameArgs(&kube, true),
 		DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var extra []string

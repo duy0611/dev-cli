@@ -1663,7 +1663,9 @@ removed the kubeconfig from api
 
 The flag alone asks which context, with `fzf` when it is installed.
 `--kube-context=NAME` names it and asks nothing, so it works without a terminal;
-the `=` is required. It works on `shell`, `exec`, `start-agent` and
+the `=` is required, and `--kube-context NAME` is exit 2. The context is read on
+the host before anything starts, so a mistyped name fails without starting the
+container. It works on `shell`, `exec`, `start-agent` and
 `start-agent-team`, and not together with `--kube-token`.
 
 `dev` runs `kubectl config view --minify --flatten` for that context on the
@@ -1680,7 +1682,8 @@ anyway, when the context:
 `kube-clear` removes the file. Sessions started with the flag lose cluster
 access on their next `kubectl` call. The credential itself stays valid at the
 cluster; `kube-clear` removes only the container's copy. A rebuild discards the
-file too, since it lives outside the state volume.
+file too, since it lives outside the state volume, but stopping the container
+does not: on the local provider it is there again after `start`.
 
 **One file, two flags.** `--kube-token` and `--kube-context` write the same
 file, so the last one wins for every session using it. A `--kube-context` after

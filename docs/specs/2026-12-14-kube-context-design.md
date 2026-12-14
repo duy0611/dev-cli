@@ -52,7 +52,10 @@ dev: copied context prod-eu into api; remove it with: dev container kube-clear a
 - `--kube-context` alone asks which context, through the same `choose` (fzf or
   free text) `--kube-token` uses.
 - `--kube-context=NAME` names it and asks nothing, so it works without a
-  terminal. (Cobra `NoOptDefVal`: the value must be attached with `=`.)
+  terminal. (Cobra `NoOptDefVal`: the value must be attached with `=`.) A word
+  after the container name is refused, so `--kube-context NAME` is a usage error
+  suggesting the `=` form rather than a prompt that defaults to another
+  context.
 - `--kube-context` and `--kube-token` together are a usage error (exit 2).
 - `--kube-context` alone without a terminal is a usage error naming
   `--kube-context=NAME`.
@@ -84,7 +87,9 @@ The write is `--kube-token`'s: the same `writeKubeconfig` over `Exec` on stdin,
 to the same `/tmp/dev-kube/config`, with the same `command -v kubectl` check
 and the same `KUBECONFIG` appended only on commands run with the flag. The
 order of steps is `--kube-token`'s table, with "ask context" in place of the
-four questions and "copy" in place of "mint".
+four questions, except that the copy happens with the asking, before `Up`: a
+mistyped name then starts nothing, and a static credential has no lifetime to
+protect by copying late.
 
 One file per container still holds, so the last write wins across both flags:
 a `--kube-token` after a `--kube-context` replaces the operator's identity with

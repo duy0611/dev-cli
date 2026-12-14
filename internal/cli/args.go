@@ -38,3 +38,26 @@ func groupRunE(cmd *cobra.Command, args []string) error {
 	}
 	return cmd.Help()
 }
+
+// nameArgs takes one container NAME, then, when dashed, anything after --. A
+// second word before -- is refused rather than ignored: after a bare
+// --kube-context it is the context name pflag did not attach, and ignoring it
+// would pick a context the operator did not name.
+func nameArgs(kube *kubeFlags, dashed bool) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		n := len(args)
+		if dash := cmd.ArgsLenAtDash(); dashed && dash >= 0 {
+			n = dash
+		}
+		if n == 0 {
+			return usageError(cobra.MinimumNArgs(1)(cmd, args))
+		}
+		if n == 1 {
+			return nil
+		}
+		if kube.contextSet && kube.context == askKubeContext {
+			return usageErrorf("--kube-context takes its value after =; use --kube-context=%s", args[1])
+		}
+		return usageErrorf("unexpected argument %q after the container name", args[1])
+	}
+}

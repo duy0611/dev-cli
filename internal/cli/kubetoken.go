@@ -39,15 +39,19 @@ type kubeFlags struct {
 	contextSet bool
 }
 
-// askKubeContext is what the bare --kube-context parses to.
-const askKubeContext = "(ask)"
+// askKubeContext is what the bare --kube-context parses to. pflag prints it as
+// the optional value in help, which is why it reads as a placeholder.
+const askKubeContext = "CONTEXT"
 
 // kubeContextValue records that --kube-context was given at all, so an empty
 // =NAME is refused rather than read as unset.
 type kubeContextValue struct{ f *kubeFlags }
 
 func (v kubeContextValue) String() string { return v.f.context }
-func (v kubeContextValue) Type() string   { return "string" }
+
+// Type is empty so help reads --kube-context[=CONTEXT], with no value name for
+// a space form that would not parse.
+func (v kubeContextValue) Type() string { return "" }
 func (v kubeContextValue) Set(s string) error {
 	v.f.context, v.f.contextSet = s, true
 	return nil
@@ -60,7 +64,7 @@ func addKubeFlags(cmd *cobra.Command, f *kubeFlags) {
 		"mint a short-lived service account token on the host and point KUBECONFIG at it")
 	cmd.Flags().Var(kubeContextValue{f}, "kube-context",
 		"copy one context from the host kubeconfig, credentials included, and point KUBECONFIG at it; "+
-			"=`CONTEXT` names it and skips the question")
+			"=CONTEXT names it and skips the question")
 	cmd.Flags().Lookup("kube-context").NoOptDefVal = askKubeContext
 	_ = cmd.RegisterFlagCompletionFunc("kube-context", completeKubeContexts)
 }
@@ -73,16 +77,28 @@ func completeKubeContexts(cmd *cobra.Command, _ []string, _ string) ([]string, c
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
-// kubeAccess is what one command asked for: a token to mint or a context to
-// copy. A nil *kubeAccess is neither.
+// kubeAccess is what one command asked for: a token to mint or a context
+// already copied. A nil *kubeAccess is neither.
 type kubeAccess struct {
 	token   *kubetoken.Request
 	context string
+	copied  kubetoken.Copied
 }
 
-// askKube asks only for what was wanted. Called before the container starts, so
-// a host-side failure starts nothing.
+// askKube asks only for what was wanted, and copies a context right away. Called
+// before the container starts, so a host-side failure starts nothing.
 func askKube(ctx context.Context, f kubeFlags) (*kubeAccess, error) {
+	k, err := askKubeOnly(ctx, f)
+	if err != nil || k == nil || k.token != nil {
+		return k, err
+	}
+	if k.copied, err = kubetoken.Copy(ctx, k.context); err != nil {
+		return nil, err
+	}
+	return k, nil
+}
+
+func askKubeOnly(ctx context.Context, f kubeFlags) (*kubeAccess, error) {
 	switch {
 	case f.token && f.contextSet:
 		return nil, usageErrorf("--kube-token and --kube-context both write the container's kubeconfig; give one")
@@ -125,7 +141,7 @@ func (a *app) applyKube(ctx context.Context, t *target, k *kubeAccess,
 	if k.token != nil {
 		kv, err = a.injectKubeToken(ctx, t, *k.token)
 	} else {
-		kv, err = a.injectKubeContextWith(ctx, t, k.context, kubetoken.Copy)
+		kv, err = a.injectKubeContext(ctx, t, k.context, k.copied)
 	}
 	if err != nil {
 		return nil, err
@@ -335,15 +351,10 @@ func (a *app) injectKubeTokenWith(ctx context.Context, t *target, req kubetoken.
 	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
 }
 
-// injectKubeContextWith copies one host context into the running container,
-// returning the variable that points at it. copyFn is kubetoken.Copy outside
-// tests.
-func (a *app) injectKubeContextWith(ctx context.Context, t *target, name string,
-	copyFn func(context.Context, string) (kubetoken.Copied, error)) (provider.EnvVar, error) {
-	c, err := copyFn(ctx, name)
-	if err != nil {
-		return provider.EnvVar{}, err
-	}
+// injectKubeContext writes a copied host context into the running container,
+// returning the variable that points at it.
+func (a *app) injectKubeContext(ctx context.Context, t *target, name string,
+	c kubetoken.Copied) (provider.EnvVar, error) {
 	if c.Exec != "" {
 		warnf(a, "context %s authenticates through %s; the container needs that command and a login for it",
 			name, c.Exec)

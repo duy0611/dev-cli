@@ -554,10 +554,8 @@ func TestInjectKubeContextWarns(t *testing.T) {
 	a.errw = &errw
 	p := &recordingProvider{}
 	tg := &target{container: model.Container{Name: "api"}, provider: p}
-	cp := func(context.Context, string) (kubetoken.Copied, error) {
-		return kubetoken.Copied{Kubeconfig: []byte("x"), Exec: "aws", HostPaths: []string{"tokenFile"}}, nil
-	}
-	if _, err := a.injectKubeContextWith(context.Background(), tg, "prod-eu", cp); err != nil {
+	cp := kubetoken.Copied{Kubeconfig: []byte("x"), Exec: "aws", HostPaths: []string{"tokenFile"}}
+	if _, err := a.injectKubeContext(context.Background(), tg, "prod-eu", cp); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"aws", "tokenFile"} {
@@ -588,5 +586,47 @@ func TestKubeClearStopped(t *testing.T) {
 	}
 	if len(fake.execs) != 0 {
 		t.Errorf("ran %d execs on a stopped container", len(fake.execs))
+	}
+}
+
+func TestStartAgentKubeContextNamedFailsBeforeUp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	stubBin(t, dir, "kubectl", `echo 'error: context "prdo-eu" does not exist' >&2; exit 1`)
+	a := seedFake(t, model.StatusStopped)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named("prdo-eu"), nil)
+	if err == nil || !strings.Contains(err.Error(), "prdo-eu") {
+		t.Errorf("err = %v; want the context named", err)
+	}
+	if slices.Contains(fake.log, "up") {
+		t.Errorf("started the container before reading the context: %v", fake.log)
+	}
+}
+
+func TestKubeContextSpaceFormRefused(t *testing.T) {
+	for _, argv := range [][]string{
+		{"container", "exec", "api", "--kube-context", "prod-eu", "--", "true"},
+		{"container", "start-agent", "api", "--kube-context", "prod-eu"},
+		{"container", "start-agent-team", "api", "--kube-context", "prod-eu", "--lead", "claude", "--workers", "claude", "--worker", "coder"},
+		{"container", "shell", "api", "--kube-context", "prod-eu"},
+	} {
+		a := seedFake(t, model.StatusRunning)
+		err := runIn(t, a, argv...)
+		if exitCodeOf(err) != exitUsage || !strings.Contains(err.Error(), "--kube-context=prod-eu") {
+			t.Errorf("%v: err = %v (exit %d); want a usage error suggesting --kube-context=prod-eu",
+				argv[1], err, exitCodeOf(err))
+		}
+		if len(fake.execs) != 0 {
+			t.Errorf("%v: ran %d execs", argv[1], len(fake.execs))
+		}
+	}
+}
+
+func TestKubeContextHelpHidesSentinel(t *testing.T) {
+	var f kubeFlags
+	cmd := &cobra.Command{Use: "x"}
+	addKubeFlags(cmd, &f)
+	if u := cmd.Flags().FlagUsages(); !strings.Contains(u, "--kube-context[=CONTEXT] ") || strings.Contains(u, `"`) {
+		t.Errorf("usage:\n%s", u)
 	}
 }

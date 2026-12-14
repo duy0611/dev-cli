@@ -60,7 +60,7 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 			"tool does not edit a project's devcontainer.json, so installing one\n" +
 			"means adding it there and rebuilding.\n\n" +
 			"Arguments after -- go to the lead, as for start-agent.",
-		Args:                  minArgs(1),
+		Args:                  nameArgs(&kube, true),
 		DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var extra []string

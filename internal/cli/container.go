@@ -1495,7 +1495,7 @@ func newContainerShellCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "shell NAME",
 		Short: "Open an interactive shell in a container",
-		Args:  exactArgs(1),
+		Args:  nameArgs(&kube, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sshOverride, err := sshAgent.override()
 			if err != nil {
@@ -1591,7 +1591,7 @@ func newContainerExecCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "exec NAME -- COMMAND [ARGS...]",
 		Short: "Run one command in a container",
-		Args:  minArgs(1),
+		Args:  nameArgs(&kube, true),
 		// Flags after -- belong to the inner command, not dev.
 		DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
