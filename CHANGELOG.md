@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.30.0](https://github.com/duy0611/dev-cli/compare/v0.29.0...v0.30.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** add container kube-clear ([41c68a5](https://github.com/duy0611/dev-cli/commit/41c68a5c9fbcf83c3841ffa7e8bb55c527245c3c))
+* **cli:** copy one kube context into a container with --kube-context ([461789b](https://github.com/duy0611/dev-cli/commit/461789b0a3440aa78d312dba9af1d4a532371dc2))
+* **kubetoken:** copy one context from the host kubeconfig ([1ab3326](https://github.com/duy0611/dev-cli/commit/1ab332619eb31419bc98b925748e7d10520c5f0f))
+
+
+### Bug Fixes
+
+* **cli:** refuse --kube-context NAME and read the context before Up ([77b5777](https://github.com/duy0611/dev-cli/commit/77b5777324d80221c43e5de77312a2b74be9c62c))
+
 ## [0.29.0](https://github.com/duy0611/dev-cli/compare/v0.28.0...v0.29.0) (2026-12-02)
 
 
