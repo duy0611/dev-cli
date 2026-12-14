@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"strings"
 	"time"
 
@@ -418,4 +419,43 @@ func indentStderr(s string) string {
 		return ""
 	}
 	return "\n  " + strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+func newContainerKubeClearCmd(a *app) *cobra.Command {
+	var workspace string
+	cmd := &cobra.Command{
+		Use:   "kube-clear NAME",
+		Short: "Remove the kubeconfig --kube-token or --kube-context wrote",
+		Long: "Remove the kubeconfig --kube-token or --kube-context wrote into a container.\n\n" +
+			"Sessions started with either flag lose cluster access on their next\n" +
+			"kubectl call. A copied context's credential stays valid at the cluster;\n" +
+			"this removes only the container's copy of it.",
+		Args: exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runContainerKubeClear(cmd.Context(), a, workspace, args[0])
+		},
+	}
+	addWorkspaceFlag(cmd, &workspace)
+	addContainerArg(cmd)
+	return cmd
+}
+
+func runContainerKubeClear(ctx context.Context, a *app, workspace, name string) error {
+	t, err := a.resolve(ctx, workspace, name)
+	if err != nil {
+		return err
+	}
+	defer t.release()
+	if err := a.requireRunning(ctx, t); err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	if err := t.provider.Exec(ctx, t.container, []string{"rm", "-rf", path.Dir(kubeconfigPath)},
+		provider.ExecOpts{Stdout: io.Discard, Stderr: &stderr}); err != nil {
+		return fmt.Errorf("removing the kubeconfig from container %s: %w%s",
+			t.container.Name, err, indentStderr(stderr.String()))
+	}
+	a.record("kube-clear", t.workspace.Name, t.container.Name, nil)
+	a.printf("removed the kubeconfig from %s\n", t.container.Name)
+	return nil
 }

@@ -45,6 +45,7 @@ func newContainerCmd(a *app) *cobra.Command {
 		newContainerLogsCmd(a),
 		newContainerShellCmd(a),
 		newContainerExecCmd(a),
+		newContainerKubeClearCmd(a),
 		newContainerStartAgentCmd(a),
 		newContainerACPCmd(a),
 		newContainerStartAgentTeamCmd(a),

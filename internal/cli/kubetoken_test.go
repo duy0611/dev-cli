@@ -569,3 +569,24 @@ func TestInjectKubeContextWarns(t *testing.T) {
 		t.Error("the kubeconfig was not written despite the warnings")
 	}
 }
+
+func TestKubeClear(t *testing.T) {
+	a := seedFake(t, model.StatusRunning)
+	if err := runContainerKubeClear(t.Context(), a, "", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.execs) != 1 || !slices.Equal(fake.execs[0].cmd, []string{"rm", "-rf", "/tmp/dev-kube"}) {
+		t.Errorf("execs = %v", fake.execs)
+	}
+}
+
+func TestKubeClearStopped(t *testing.T) {
+	a := seedFake(t, model.StatusStopped)
+	err := runContainerKubeClear(t.Context(), a, "", "api")
+	if exitCodeOf(err) != exitNotFound {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+	if len(fake.execs) != 0 {
+		t.Errorf("ran %d execs on a stopped container", len(fake.execs))
+	}
+}
