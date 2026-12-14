@@ -124,7 +124,7 @@ func TestStartAgentTeamRefusesBeforeStarting(t *testing.T) {
 			o := validTeamOpts()
 			tt.edit(&o)
 
-			err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil)
+			err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil)
 			if err == nil || exitCodeOf(err) != exitUsage {
 				t.Fatalf("err = %v (exit %d), want a usage error", err, exitCodeOf(err))
 			}
@@ -158,7 +158,7 @@ func TestStartAgentTeamOpencodeLeadWritesInstructionOutsideTree(t *testing.T) {
 	o.leadModel = "litellm/deepseek-v4.1-flash"
 
 	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o,
-		[]string{"--continue"}, false, nil); err != nil {
+		[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -249,7 +249,7 @@ func TestStartAgentTeamAuditsPlaceholderNotInstruction(t *testing.T) {
 	o := validTeamOpts()
 	o.leadModel = "opus"
 
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, []string{"--resume", "abc"}, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, []string{"--resume", "abc"}, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -285,7 +285,7 @@ func TestStartAgentTeamOpencodeLeadAuditsItsArgv(t *testing.T) {
 	o := validTeamOpts()
 	o.lead = "opencode"
 
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -309,7 +309,7 @@ func TestStartAgentTeamInstructionWriteFailureStopsBeforeLead(t *testing.T) {
 		return nil
 	}
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched without writing the lead instruction")
 	}
@@ -330,7 +330,7 @@ func TestStartAgentTeamLaunchesLead(t *testing.T) {
 	o.workerSpecs = []string{"coder=sonnet", "reviewer=haiku"}
 	extra := []string{"--resume", "abc"}
 
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, extra, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, extra, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -402,7 +402,7 @@ func TestStartAgentTeamWritesConfig(t *testing.T) {
 	o.maxTurns = 7
 	o.timeout = 3 * time.Minute
 
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -444,7 +444,7 @@ func TestStartAgentTeamMissingWorkerStopsBeforeLead(t *testing.T) {
 		return nil
 	}
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", name, validTeamOpts(), nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", name, validTeamOpts(), nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched with the worker binary missing")
 	}
@@ -470,7 +470,7 @@ func TestStartAgentTeamUnameFailureStopsBeforeLead(t *testing.T) {
 		return nil
 	}
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched without reading the container's architecture")
 	}
@@ -488,7 +488,7 @@ func TestStartAgentTeamUnsupportedArchStopsBeforeLead(t *testing.T) {
 	a := seedFakeTeam(t)
 	fake.outputs["uname -m"] = "riscv64"
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched with no dispatch binary for the architecture")
 	}
@@ -509,7 +509,7 @@ func TestStartAgentTeamInstallFailureStopsBeforeLead(t *testing.T) {
 		return nil
 	}
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched after installing the dispatch binary failed")
 	}
@@ -532,7 +532,7 @@ func TestStartAgentTeamRunFolderFailureStopsBeforeLead(t *testing.T) {
 		return nil
 	}
 
-	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, false, nil)
+	err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(), nil, kubeFlags{}, nil)
 	if err == nil {
 		t.Fatal("launched without writing the run folder")
 	}
@@ -655,7 +655,7 @@ func TestContinueReusesNewestRun(t *testing.T) {
 			storedTeam(t, existing, "claude", team.RoleCoder)
 
 			if err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(),
-				[]string{flag}, false, nil); err != nil {
+				[]string{flag}, kubeFlags{}, nil); err != nil {
 				t.Fatal(err)
 			}
 
@@ -684,7 +684,7 @@ func TestContinueRewritesOpencodeInstruction(t *testing.T) {
 	stored := storedTeam(t, "api-20261026T101500Z", "opencode", "coder", "reviewer")
 
 	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o,
-		[]string{"--continue"}, false, nil); err != nil {
+		[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -725,7 +725,7 @@ func TestContinueBuildsInstructionFromStoredConfig(t *testing.T) {
 	a.out = &out
 
 	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o,
-		[]string{"--continue"}, false, nil); err != nil {
+		[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	idx := instructionFileWritten()
@@ -750,7 +750,7 @@ func TestContinueWithUnreadableConfigStartsOne(t *testing.T) {
 			fake.outputs["cat "+team.Base(false)+"/runs/"+existing+"/config.json"] = raw
 
 			if err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(),
-				[]string{"--continue"}, false, nil); err != nil {
+				[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			want := team.Base(false) + "/runs/api-20261026T120000Z"
@@ -809,7 +809,7 @@ func TestContinueWithNoRunStartsOne(t *testing.T) {
 			fixedNow(t, time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC))
 
 			if err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(),
-				[]string{"--continue"}, false, nil); err != nil {
+				[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 				t.Fatal(err)
 			}
 
@@ -839,7 +839,7 @@ func TestNoContinueMakesNewRun(t *testing.T) {
 	var dirs []string
 	for i := 0; i < 2; i++ {
 		if err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(),
-			nil, false, nil); err != nil {
+			nil, kubeFlags{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		dirs = append(dirs, teamRunDir(t, fake.execs[len(fake.execs)-1]))
@@ -892,7 +892,7 @@ func TestContinueRejectsHostileRunName(t *testing.T) {
 			fake.outputs["ls -1t "+team.Base(false)+"/runs"] = tt.output
 
 			if err := runContainerStartAgentTeam(t.Context(), a, "", "api", validTeamOpts(),
-				[]string{"--continue"}, false, nil); err != nil {
+				[]string{"--continue"}, kubeFlags{}, nil); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1745,7 +1745,7 @@ func TestStartAgentTeamPrintsResolution(t *testing.T) {
 	o.leadModel = "large"
 	o.workerSpecs = []string{"researcher", "coder=my-model", "reviewer"}
 
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := "researcher: small → haiku (built-in)\n" +
@@ -1761,7 +1761,7 @@ func TestStartAgentTeamConfigRecordsTiers(t *testing.T) {
 	a := seedFakeTeam(t)
 	o := validTeamOpts()
 	o.workerSpecs = []string{"coder"}
-	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, false, nil); err != nil {
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	idx := slices.IndexFunc(fake.execs, func(e recordedExec) bool {

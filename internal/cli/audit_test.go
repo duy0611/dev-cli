@@ -73,7 +73,7 @@ func TestAuditLogNeverHoldsASettingValue(t *testing.T) {
 	if err := runContainerCreate(t.Context(), a, "", "api", folder, createOpts{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"env"}, false, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"env"}, kubeFlags{}, nil); err != nil {
 		t.Fatalf("exec: %v", err)
 	}
 	for _, argv := range [][]string{
@@ -108,7 +108,7 @@ func TestAuditExecRecordsArgvAndExitCode(t *testing.T) {
 	if err := runContainerCreate(t.Context(), a, "", "api", "", createOpts{noFolder: true}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"go", "test"}, false, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"go", "test"}, kubeFlags{}, nil); err != nil {
 		t.Fatalf("exec: %v", err)
 	}
 
@@ -259,5 +259,12 @@ func TestSummariseStartAgentTeam(t *testing.T) {
 	want := "claude --append-system-prompt <team instruction>, exit 0"
 	if got := summarise(e); got != want {
 		t.Errorf("summarise = %q, want %q", got, want)
+	}
+}
+
+func TestSummariseKubeContext(t *testing.T) {
+	e := audit.Entry{Event: "kube-context", Fields: map[string]any{"context": "prod-eu"}}
+	if got := summarise(e); got != "context prod-eu" {
+		t.Errorf("summarise = %q", got)
 	}
 }

@@ -251,7 +251,7 @@ func TestGuardedRefusesAHeldFileThatOpensForWrite(t *testing.T) {
 
 	// The stub devcontainer exits 0 for everything, which is what a successful
 	// write looks like.
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, false, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil)
 	if err == nil || !strings.Contains(err.Error(), held) || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("exec = %v, want a refusal naming %s and a restart", err, held)
 	}
@@ -277,7 +277,7 @@ func TestGuardedRunsWhenAHeldFileStaysReadOnly(t *testing.T) {
 		`{"Destination":"`+held+`","RW":false}]`)
 	stubProbeRefused(t)
 
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, false, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil); err != nil {
 		t.Fatalf("exec with the file still read-only: %v", err)
 	}
 }
@@ -436,7 +436,7 @@ func TestLegacyGuardedContainerIsWarned(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	warnings := captureStderr(t, func() {
-		_ = runContainerExec(t.Context(), a, "", "old", []string{"true"}, false, nil)
+		_ = runContainerExec(t.Context(), a, "", "old", []string{"true"}, kubeFlags{}, nil)
 	})
 	if !strings.Contains(warnings, "predates container modes") || !strings.Contains(warnings, "--mode") {
 		t.Errorf("no legacy warning: %q", warnings)

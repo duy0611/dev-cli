@@ -278,3 +278,89 @@ func TestShortened(t *testing.T) {
 		t.Error("an unknown expiry reported as shortened")
 	}
 }
+
+func copyView(user string) string {
+	return `{"apiVersion":"v1","kind":"Config","current-context":"",
+"clusters":[{"name":"prod","cluster":{"server":"https://prod:6443","certificate-authority-data":"Q0E="}}],
+"users":[{"name":"me","user":` + user + `}],
+"contexts":[{"name":"prod-eu","context":{"cluster":"prod","user":"me","namespace":"team-a"}}]}`
+}
+
+func stubCopy(t *testing.T, user string) string {
+	t.Helper()
+	return stubKubectl(t, `case "$*" in
+"--context prod-eu config view --minify --flatten -o json") /bin/cat <<'JSON'
+`+copyView(user)+`
+JSON
+;;
+*) exit 9 ;;
+esac`)
+}
+
+func TestCopy(t *testing.T) {
+	log := stubCopy(t, `{"client-certificate-data":"Q0VSVA==","client-key-data":"S0VZ"}`)
+
+	c, err := Copy(context.Background(), "prod-eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Current  string           `yaml:"current-context"`
+		Clusters []map[string]any `yaml:"clusters"`
+		Users    []struct {
+			User map[string]any `yaml:"user"`
+		} `yaml:"users"`
+		Contexts []struct {
+			Name    string         `yaml:"name"`
+			Context map[string]any `yaml:"context"`
+		} `yaml:"contexts"`
+	}
+	if err := yaml.Unmarshal(c.Kubeconfig, &doc); err != nil {
+		t.Fatalf("kubeconfig does not parse: %v\n%s", err, c.Kubeconfig)
+	}
+	if doc.Current != "prod-eu" {
+		t.Errorf("current-context = %q", doc.Current)
+	}
+	if len(doc.Clusters) != 1 || len(doc.Users) != 1 || len(doc.Contexts) != 1 {
+		t.Fatalf("want one of each, got %d clusters, %d users, %d contexts",
+			len(doc.Clusters), len(doc.Users), len(doc.Contexts))
+	}
+	if doc.Users[0].User["client-certificate-data"] != "Q0VSVA==" || doc.Users[0].User["client-key-data"] != "S0VZ" {
+		t.Errorf("credentials not kept: %v", doc.Users[0].User)
+	}
+	if doc.Contexts[0].Context["namespace"] != "team-a" {
+		t.Errorf("namespace not kept: %v", doc.Contexts[0].Context)
+	}
+	if c.Exec != "" || len(c.HostPaths) != 0 {
+		t.Errorf("Exec = %q, HostPaths = %v", c.Exec, c.HostPaths)
+	}
+	for _, call := range calls(t, log) {
+		if !strings.Contains(call, "--context prod-eu") {
+			t.Errorf("call without --context: %s", call)
+		}
+	}
+}
+
+func TestCopyExecUser(t *testing.T) {
+	stubCopy(t, `{"exec":{"apiVersion":"client.authentication.k8s.io/v1beta1","command":"aws","args":["eks","get-token"]}}`)
+	c, err := Copy(context.Background(), "prod-eu")
+	if err != nil || c.Exec != "aws" {
+		t.Errorf("Copy = %q, %v; want the exec command named", c.Exec, err)
+	}
+}
+
+func TestCopyTokenFile(t *testing.T) {
+	stubCopy(t, `{"tokenFile":"/home/me/token"}`)
+	c, err := Copy(context.Background(), "prod-eu")
+	if err != nil || len(c.HostPaths) != 1 || c.HostPaths[0] != "tokenFile" {
+		t.Errorf("Copy = %v, %v; want tokenFile named as a host path", c.HostPaths, err)
+	}
+}
+
+func TestCopyUnknownContext(t *testing.T) {
+	stubKubectl(t, `echo 'error: context "nope" does not exist' >&2; exit 1`)
+	_, err := Copy(context.Background(), "nope")
+	if err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("err = %v; want the context named", err)
+	}
+}

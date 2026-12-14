@@ -45,7 +45,7 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 	var (
 		workspace string
 		o         teamOpts
-		kubeToken bool
+		kube      kubeFlags
 		sshAgent  sshAgentFlags
 	)
 
@@ -60,7 +60,7 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 			"tool does not edit a project's devcontainer.json, so installing one\n" +
 			"means adding it there and rebuilding.\n\n" +
 			"Arguments after -- go to the lead, as for start-agent.",
-		Args:                  minArgs(1),
+		Args:                  nameArgs(&kube, true),
 		DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var extra []string
@@ -72,11 +72,11 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 				return err
 			}
 			return runContainerStartAgentTeam(cmd.Context(), a, workspace, args[0], o, extra,
-				kubeToken, sshOverride)
+				kube, sshOverride)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
-	addKubeTokenFlag(cmd, &kubeToken)
+	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
 	cmd.Flags().StringVar(&o.lead, "lead", "",
 		"which tool leads the team (claude, opencode)")
@@ -102,7 +102,7 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 }
 
 func runContainerStartAgentTeam(ctx context.Context, a *app, workspace, name string, o teamOpts,
-	extra []string, kubeToken bool, sshOverride *bool) error {
+	extra []string, kube kubeFlags, sshOverride *bool) error {
 	cfg, picks, err := resolveTeam(o, a.savedTiers)
 	if err != nil {
 		return err
@@ -229,7 +229,7 @@ func runContainerStartAgentTeam(ctx context.Context, a *app, workspace, name str
 	}
 	return a.launchAgent(ctx, t, lead, argv, launchOpts{
 		herdrName:   herdrName,
-		kubeToken:   kubeToken,
+		kube:        kube,
 		sshOverride: sshOverride,
 		env:         env,
 		event:       "start-agent-team",

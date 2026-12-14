@@ -32,7 +32,7 @@ func newContainerACPCmd(a *app) *cobra.Command {
 		printHarness bool
 		integration  string
 		passEnv      []string
-		kubeToken    bool
+		kube         kubeFlags
 		sshAgent     sshAgentFlags
 	)
 
@@ -59,9 +59,12 @@ func newContainerACPCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if kubeToken {
+			if kube.token {
 				return usageErrorf("--kube-token is not supported by acp: it asks for the cluster and namespace at a terminal, " +
 					"and stdin here is the protocol; use dev container start-agent --kube-token instead")
+			}
+			if kube.contextSet {
+				return usageErrorf("--kube-context is not supported by acp; use dev container start-agent --kube-context instead")
 			}
 			if err := validatePassEnv(passEnv); err != nil {
 				return err
@@ -102,8 +105,9 @@ func newContainerACPCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	// Registered only to be refused with the reason; hidden from help.
-	addKubeTokenFlag(cmd, &kubeToken)
+	addKubeFlags(cmd, &kube)
 	_ = cmd.Flags().MarkHidden("kube-token")
+	_ = cmd.Flags().MarkHidden("kube-context")
 	addSSHAgentFlags(cmd, &sshAgent)
 	cmd.Flags().StringVar(&agentID, "agent", "claude",
 		"which agent to serve ("+strings.Join(agent.IDs(), ", ")+")")

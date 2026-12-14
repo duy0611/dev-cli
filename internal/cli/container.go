@@ -45,6 +45,7 @@ func newContainerCmd(a *app) *cobra.Command {
 		newContainerLogsCmd(a),
 		newContainerShellCmd(a),
 		newContainerExecCmd(a),
+		newContainerKubeClearCmd(a),
 		newContainerStartAgentCmd(a),
 		newContainerACPCmd(a),
 		newContainerStartAgentTeamCmd(a),
@@ -1487,30 +1488,30 @@ func runContainerSync(ctx context.Context, a *app, workspace, name string) error
 func newContainerShellCmd(a *app) *cobra.Command {
 	var (
 		workspace string
-		kubeToken bool
+		kube      kubeFlags
 		sshAgent  sshAgentFlags
 	)
 
 	cmd := &cobra.Command{
 		Use:   "shell NAME",
 		Short: "Open an interactive shell in a container",
-		Args:  exactArgs(1),
+		Args:  nameArgs(&kube, false),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sshOverride, err := sshAgent.override()
 			if err != nil {
 				return err
 			}
-			return runContainerShell(cmd.Context(), a, workspace, args[0], kubeToken, sshOverride)
+			return runContainerShell(cmd.Context(), a, workspace, args[0], kube, sshOverride)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
-	addKubeTokenFlag(cmd, &kubeToken)
+	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
 	addContainerArg(cmd)
 	return cmd
 }
 
-func runContainerShell(ctx context.Context, a *app, workspace, name string, kubeToken bool, sshOverride *bool) error {
+func runContainerShell(ctx context.Context, a *app, workspace, name string, kube kubeFlags, sshOverride *bool) error {
 	t, err := a.resolve(ctx, workspace, name)
 	if err != nil {
 		return err
@@ -1526,11 +1527,11 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 	if err != nil {
 		return err
 	}
-	req, err := askKubeTokenIf(ctx, kubeToken)
+	access, err := askKube(ctx, kube)
 	if err != nil {
 		return err
 	}
-	environ, err = a.applyKubeToken(ctx, t, req, environ)
+	environ, err = a.applyKube(ctx, t, access, environ)
 	if err != nil {
 		return err
 	}
@@ -1552,9 +1553,10 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 		})
 	})
 	a.recordRun("shell", t, started, map[string]any{
-		"argv":       []string{shell},
-		"ssh_agent":  agentForwarded(t, sshOverride),
-		"kube_token": kubeToken,
+		"argv":         []string{shell},
+		"ssh_agent":    agentForwarded(t, sshOverride),
+		"kube_token":   access.tokenUsed(),
+		"kube_context": access.contextUsed(),
 	}, err)
 	return err
 }
@@ -1582,14 +1584,14 @@ func detectShell(ctx context.Context, t *target) string {
 func newContainerExecCmd(a *app) *cobra.Command {
 	var (
 		workspace string
-		kubeToken bool
+		kube      kubeFlags
 		sshAgent  sshAgentFlags
 	)
 
 	cmd := &cobra.Command{
 		Use:   "exec NAME -- COMMAND [ARGS...]",
 		Short: "Run one command in a container",
-		Args:  minArgs(1),
+		Args:  nameArgs(&kube, true),
 		// Flags after -- belong to the inner command, not dev.
 		DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1601,18 +1603,18 @@ func newContainerExecCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kubeToken, sshOverride)
+			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kube, sshOverride)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
-	addKubeTokenFlag(cmd, &kubeToken)
+	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
 	addContainerArg(cmd)
 	return cmd
 }
 
 func runContainerExec(ctx context.Context, a *app, workspace, name string, command []string,
-	kubeToken bool, sshOverride *bool) error {
+	kube kubeFlags, sshOverride *bool) error {
 	if len(command) == 0 {
 		return usageErrorf("no command given; use: dev container exec %s -- CMD [ARGS...]", name)
 	}
@@ -1632,11 +1634,11 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	if err != nil {
 		return err
 	}
-	req, err := askKubeTokenIf(ctx, kubeToken)
+	access, err := askKube(ctx, kube)
 	if err != nil {
 		return err
 	}
-	environ, err = a.applyKubeToken(ctx, t, req, environ)
+	environ, err = a.applyKube(ctx, t, access, environ)
 	if err != nil {
 		return err
 	}
@@ -1657,9 +1659,10 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	})
 	// argv only: environ holds resolved settings and must not reach the log.
 	a.recordRun("exec", t, started, map[string]any{
-		"argv":       command,
-		"ssh_agent":  agentForwarded(t, sshOverride),
-		"kube_token": kubeToken,
+		"argv":         command,
+		"ssh_agent":    agentForwarded(t, sshOverride),
+		"kube_token":   access.tokenUsed(),
+		"kube_context": access.contextUsed(),
 	}, err)
 	return err
 }

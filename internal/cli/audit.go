@@ -24,7 +24,8 @@ func newAuditCmd(a *app) *cobra.Command {
 		Short:   "Show what dev has done to containers",
 		Long: "Show the audit log: every container dev created, rebuilt, started,\n" +
 			"stopped or removed, every command it ran in one, every kube token it\n" +
-			"minted and every ssh agent relay it opened — oldest first.\n\n" +
+			"minted or kube context it copied, and every ssh agent relay it opened\n" +
+			"— oldest first.\n\n" +
 			"The log is on the host, beside the database, where no container can\n" +
 			"reach it. It records names, never values: no setting, environment\n" +
 			"value or token is ever written to it.",
@@ -137,6 +138,8 @@ func summarise(e audit.Entry) string {
 			s += ", expires " + exp.Local().Format("15:04")
 		}
 		return s
+	case "kube-context":
+		return "context " + str("context")
 	case "relay":
 		s := str("end")
 		if d := elapsed(str("started"), str("ended")); d != "" {
