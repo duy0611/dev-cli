@@ -24,45 +24,122 @@ const kubeconfigKey = "KUBECONFIG"
 // filesystem.
 const kubeconfigPath = "/tmp/dev-kube/config"
 
-// writeKubeconfig puts stdin at kubeconfigPath. Written then renamed, since
+// writeKubeconfigCmd puts stdin at kubeconfigPath. Written then renamed, since
 // kubectl rereads the file on each call and a rename is atomic.
-var writeKubeconfig = []string{"sh", "-c",
+var writeKubeconfigCmd = []string{"sh", "-c",
 	"umask 077 && mkdir -p /tmp/dev-kube && cat > " + kubeconfigPath + ".tmp && " +
 		"mv " + kubeconfigPath + ".tmp " + kubeconfigPath}
 
-// addKubeTokenFlag registers --kube-token on a command that launches a process
-// in a container.
-func addKubeTokenFlag(cmd *cobra.Command, v *bool) {
-	cmd.Flags().BoolVar(v, "kube-token", false,
-		"mint a short-lived service account token on the host and point KUBECONFIG at it")
+// kubeFlags are --kube-token and --kube-context as given on one command.
+type kubeFlags struct {
+	token bool
+	// context is the name given, askKubeContext for the bare flag.
+	context    string
+	contextSet bool
 }
 
-// askKubeTokenIf asks only when wanted. A nil request means no token, so
-// callers can pass it on unconditionally.
-func askKubeTokenIf(ctx context.Context, want bool) (*kubetoken.Request, error) {
-	if !want {
-		return nil, nil
+// askKubeContext is what the bare --kube-context parses to.
+const askKubeContext = "(ask)"
+
+// kubeContextValue records that --kube-context was given at all, so an empty
+// =NAME is refused rather than read as unset.
+type kubeContextValue struct{ f *kubeFlags }
+
+func (v kubeContextValue) String() string { return v.f.context }
+func (v kubeContextValue) Type() string   { return "string" }
+func (v kubeContextValue) Set(s string) error {
+	v.f.context, v.f.contextSet = s, true
+	return nil
+}
+
+// addKubeFlags registers --kube-token and --kube-context on a command that
+// launches a process in a container.
+func addKubeFlags(cmd *cobra.Command, f *kubeFlags) {
+	cmd.Flags().BoolVar(&f.token, "kube-token", false,
+		"mint a short-lived service account token on the host and point KUBECONFIG at it")
+	cmd.Flags().Var(kubeContextValue{f}, "kube-context",
+		"copy one context from the host kubeconfig, credentials included, and point KUBECONFIG at it; "+
+			"=NAME skips the question")
+	cmd.Flags().Lookup("kube-context").NoOptDefVal = askKubeContext
+	_ = cmd.RegisterFlagCompletionFunc("kube-context", completeKubeContexts)
+}
+
+func completeKubeContexts(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+	names, _, err := kubetoken.Contexts(cmd.Context())
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	req, err := askKubeToken(ctx)
+	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+// kubeAccess is what one command asked for: a token to mint or a context to
+// copy. A nil *kubeAccess is neither.
+type kubeAccess struct {
+	token   *kubetoken.Request
+	context string
+}
+
+// askKube asks only for what was wanted. Called before the container starts, so
+// a host-side failure starts nothing.
+func askKube(ctx context.Context, f kubeFlags) (*kubeAccess, error) {
+	switch {
+	case f.token && f.contextSet:
+		return nil, usageErrorf("--kube-token and --kube-context both write the container's kubeconfig; give one")
+	case f.token:
+		req, err := askKubeToken(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &kubeAccess{token: &req}, nil
+	case !f.contextSet:
+		return nil, nil
+	case f.context == "":
+		return nil, usageErrorf("--kube-context= names no context; give --kube-context=NAME, or --kube-context to pick one")
+	case f.context != askKubeContext:
+		return &kubeAccess{context: f.context}, nil
+	}
+	if !isTerminal(os.Stdin) {
+		return nil, usageErrorf("--kube-context asks which context to copy and needs a terminal; " +
+			"name it with --kube-context=NAME")
+	}
+	name, err := newChooser().askContext(ctx)
+	if errors.Is(err, errPickCancelled) {
+		return nil, errors.New("cancelled")
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &req, nil
+	return &kubeAccess{context: name}, nil
 }
 
-// applyKubeToken mints and writes the token when one was asked for. Without a
-// request, environ is returned unchanged, so a plain shell never gets
-// KUBECONFIG.
-func (a *app) applyKubeToken(ctx context.Context, t *target, req *kubetoken.Request,
+// applyKube writes what was asked for. Without a request, environ is returned
+// unchanged, so a plain shell never gets KUBECONFIG.
+func (a *app) applyKube(ctx context.Context, t *target, k *kubeAccess,
 	environ []provider.EnvVar) ([]provider.EnvVar, error) {
-	if req == nil {
+	if k == nil {
 		return environ, nil
 	}
-	kv, err := a.injectKubeToken(ctx, t, *req)
+	var kv provider.EnvVar
+	var err error
+	if k.token != nil {
+		kv, err = a.injectKubeToken(ctx, t, *k.token)
+	} else {
+		kv, err = a.injectKubeContextWith(ctx, t, k.context, kubetoken.Copy)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return withEnv(environ, kv), nil
+}
+
+// tokenUsed and contextUsed are a run record's kube fields.
+func (k *kubeAccess) tokenUsed() bool { return k != nil && k.token != nil }
+
+func (k *kubeAccess) contextUsed() string {
+	if k == nil {
+		return ""
+	}
+	return k.context
 }
 
 // askKubeToken asks which token to mint. Called before the container starts, so
@@ -93,15 +170,21 @@ func newChooser() chooser {
 	return chooser{prompt: newPrompter(os.Stdin, os.Stderr), out: os.Stderr}
 }
 
-func (c chooser) ask(ctx context.Context) (kubetoken.Request, error) {
+// askContext picks one of the host kubeconfig's contexts, the current one
+// first.
+func (c chooser) askContext(ctx context.Context) (string, error) {
 	contexts, current, err := kubetoken.Contexts(ctx)
 	if err != nil {
-		return kubetoken.Request{}, err
+		return "", err
 	}
 	if len(contexts) == 0 {
-		return kubetoken.Request{}, errors.New("the host kubeconfig has no contexts to mint a token from")
+		return "", errors.New("the host kubeconfig has no contexts")
 	}
-	kubeContext, err := c.choose(ctx, "context", contexts, current)
+	return c.choose(ctx, "context", contexts, current)
+}
+
+func (c chooser) ask(ctx context.Context) (kubetoken.Request, error) {
+	kubeContext, err := c.askContext(ctx)
 	if err != nil {
 		return kubetoken.Request{}, err
 	}
@@ -245,14 +328,49 @@ func (a *app) injectKubeTokenWith(ctx context.Context, t *target, req kubetoken.
 	}
 	a.record("kube-token", t.workspace.Name, t.container.Name, fields)
 
+	if err := a.writeKubeconfig(ctx, t, tok.Kubeconfig); err != nil {
+		return provider.EnvVar{}, err
+	}
+	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
+}
+
+// injectKubeContextWith copies one host context into the running container,
+// returning the variable that points at it. copyFn is kubetoken.Copy outside
+// tests.
+func (a *app) injectKubeContextWith(ctx context.Context, t *target, name string,
+	copyFn func(context.Context, string) (kubetoken.Copied, error)) (provider.EnvVar, error) {
+	c, err := copyFn(ctx, name)
+	if err != nil {
+		return provider.EnvVar{}, err
+	}
+	if c.Exec != "" {
+		warnf(a, "context %s authenticates through %s; the container needs that command and a login for it",
+			name, c.Exec)
+	}
+	if len(c.HostPaths) > 0 {
+		warnf(a, "context %s's user names a host file in %s; that path means nothing in the container",
+			name, strings.Join(c.HostPaths, ", "))
+	}
+	a.record("kube-context", t.workspace.Name, t.container.Name, map[string]any{"context": name})
+	if err := a.writeKubeconfig(ctx, t, c.Kubeconfig); err != nil {
+		return provider.EnvVar{}, err
+	}
+	warnf(a, "copied context %s into %s; remove it with: dev container kube-clear %s",
+		name, t.container.Name, t.container.Name)
+	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
+}
+
+// writeKubeconfig puts doc at kubeconfigPath in the running container and
+// warns when nothing there can read it.
+func (a *app) writeKubeconfig(ctx context.Context, t *target, doc []byte) error {
 	// On stdin, never as an argument: arguments show in the host's process
 	// list.
 	var stderr bytes.Buffer
-	if err := t.provider.Exec(ctx, t.container, writeKubeconfig, provider.ExecOpts{
-		Stdin: bytes.NewReader(tok.Kubeconfig), Stdout: io.Discard, Stderr: &stderr,
+	if err := t.provider.Exec(ctx, t.container, writeKubeconfigCmd, provider.ExecOpts{
+		Stdin: bytes.NewReader(doc), Stdout: io.Discard, Stderr: &stderr,
 	}); err != nil {
 		// Fail before the command runs, so the failure names what dev did.
-		return provider.EnvVar{}, fmt.Errorf("writing the kubeconfig into container %s: %w%s",
+		return fmt.Errorf("writing the kubeconfig into container %s: %w%s",
 			t.container.Name, err, indentStderr(stderr.String()))
 	}
 
@@ -260,11 +378,11 @@ func (a *app) injectKubeTokenWith(ctx context.Context, t *target, req kubetoken.
 	// file. dev does not install kubectl (invariant 9).
 	if err := t.provider.Exec(ctx, t.container, []string{"sh", "-c", "command -v kubectl"},
 		provider.ExecOpts{Stdout: io.Discard, Stderr: io.Discard}); err != nil {
-		warnf(a, "container %s has no kubectl; the token is written but nothing there can use it — "+
+		warnf(a, "container %s has no kubectl; the kubeconfig is written but nothing there can use it — "+
 			"add kubectl to the project's devcontainer.json, or use --tools kubectl for a generated one",
 			t.container.Name)
 	}
-	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
+	return nil
 }
 
 // reportExpiry says when the token stops working, and warns if the cluster

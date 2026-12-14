@@ -22,7 +22,7 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 		workspace string
 		agentID   string
 		agentName string
-		kubeToken bool
+		kube      kubeFlags
 		sshAgent  sshAgentFlags
 	)
 
@@ -44,11 +44,11 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerStartAgent(cmd.Context(), a, workspace, args[0], agentID, agentName, extra, kubeToken, sshOverride)
+			return runContainerStartAgent(cmd.Context(), a, workspace, args[0], agentID, agentName, extra, kube, sshOverride)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
-	addKubeTokenFlag(cmd, &kubeToken)
+	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
 	cmd.Flags().StringVar(&agentID, "agent", "claude",
 		"which agent to run ("+strings.Join(agent.IDs(), ", ")+")")
@@ -60,7 +60,7 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 }
 
 func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentID, agentName string,
-	extra []string, kubeToken bool, sshOverride *bool) error {
+	extra []string, kube kubeFlags, sshOverride *bool) error {
 	ag, err := agent.Lookup(agentID)
 	if err != nil {
 		return usageError(err)
@@ -81,7 +81,7 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 
 	return a.launchAgent(ctx, t, ag, ag.Command(extra), launchOpts{
 		herdrName:   herdrName,
-		kubeToken:   kubeToken,
+		kube:        kube,
 		sshOverride: sshOverride,
 		event:       "start-agent",
 	})
@@ -91,7 +91,7 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 // launchAgent.
 type launchOpts struct {
 	herdrName   string
-	kubeToken   bool
+	kube        kubeFlags
 	sshOverride *bool
 	// env reaches the agent's own process and nothing else: not Up, not a
 	// rebuild, not the container's config steps.
@@ -124,7 +124,7 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 
 	// Asked before Up, so a host-side failure starts no container. Minted
 	// later, so the token does not age through an image pull.
-	kubeReq, err := askKubeTokenIf(ctx, o.kubeToken)
+	access, err := askKube(ctx, o.kube)
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 
 	// After ensureAgentPresent, which may rebuild and discard a written
 	// kubeconfig.
-	environ, err = a.applyKubeToken(ctx, t, kubeReq, environ)
+	environ, err = a.applyKube(ctx, t, access, environ)
 	if err != nil {
 		return err
 	}
@@ -220,10 +220,11 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 		recorded = o.auditArgv
 	}
 	a.recordRun(o.event, t, started, map[string]any{
-		"agent":      ag.ID,
-		"argv":       recorded,
-		"ssh_agent":  agentForwarded(t, o.sshOverride),
-		"kube_token": kubeReq != nil,
+		"agent":        ag.ID,
+		"argv":         recorded,
+		"ssh_agent":    agentForwarded(t, o.sshOverride),
+		"kube_token":   access.tokenUsed(),
+		"kube_context": access.contextUsed(),
 	}, err)
 	return err
 }

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/duy0611/dev-cli/internal/kubetoken"
 	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/provider"
@@ -367,7 +369,7 @@ func envHas(env []provider.EnvVar, key string) bool {
 
 func TestExecWithoutKubeToken(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, false, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range fake.execs {
@@ -380,7 +382,7 @@ func TestExecWithoutKubeToken(t *testing.T) {
 func TestExecKubeTokenStoppedRefusesFirst(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, true, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil)
 	if exitCodeOf(err) != exitNotFound {
 		t.Errorf("err = %v (exit %d), want the not-running refusal", err, exitCodeOf(err))
 	}
@@ -389,7 +391,7 @@ func TestExecKubeTokenStoppedRefusesFirst(t *testing.T) {
 func TestExecKubeTokenNoTerminal(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, true, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil)
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -401,7 +403,7 @@ func TestExecKubeTokenNoTerminal(t *testing.T) {
 func TestStartAgentAsksBeforeUp(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, true, nil)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{token: true}, nil)
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -410,7 +412,7 @@ func TestStartAgentAsksBeforeUp(t *testing.T) {
 	}
 }
 
-func TestApplyKubeToken(t *testing.T) {
+func TestApplyKubeNothing(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
 	tg, err := a.resolve(t.Context(), "", "api")
 	if err != nil {
@@ -419,8 +421,151 @@ func TestApplyKubeToken(t *testing.T) {
 	defer tg.release()
 
 	in := []provider.EnvVar{{Key: "A", Value: "b"}}
-	out, err := a.applyKubeToken(t.Context(), tg, nil, in)
+	out, err := a.applyKube(t.Context(), tg, nil, in)
 	if err != nil || !slices.Equal(out, in) || len(fake.execs) != 0 {
 		t.Errorf("no request: env %v, %d execs, %v", out, len(fake.execs), err)
+	}
+}
+
+// stubKubectlCopy puts a kubectl on a replaced PATH that answers Copy for
+// prod-eu with a client certificate.
+func stubKubectlCopy(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	stubBin(t, dir, "kubectl", `case "$*" in
+"--context prod-eu config view --minify --flatten -o json") /bin/cat <<'JSON'
+{"clusters":[{"name":"c","cluster":{"server":"https://prod:6443"}}],
+"users":[{"name":"me","user":{"client-key-data":"SECRETKEY"}}],
+"contexts":[{"name":"prod-eu","context":{"cluster":"c","user":"me"}}]}
+JSON
+;;
+*) exit 9 ;;
+esac`)
+}
+
+func named(ctx string) kubeFlags { return kubeFlags{context: ctx, contextSet: true} }
+
+func TestExecKubeContextNamed(t *testing.T) {
+	noTerminal(t)
+	stubKubectlCopy(t)
+	a := seedFake(t, model.StatusRunning)
+	var errw bytes.Buffer
+	a.errw = &errw
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu"), nil); err != nil {
+		t.Fatal(err)
+	}
+	var wrote, ran bool
+	for _, e := range fake.execs {
+		if strings.Contains(e.stdin, "SECRETKEY") {
+			wrote = true
+		}
+		if strings.Contains(strings.Join(e.cmd, " "), "SECRETKEY") {
+			t.Errorf("credential in an exec's arguments: %v", e.cmd)
+		}
+		for _, v := range e.env {
+			if strings.Contains(v.Value, "SECRETKEY") {
+				t.Errorf("credential in an exec's environment: %s", v.Key)
+			}
+		}
+		if slices.Equal(e.cmd, []string{"true"}) {
+			ran = slices.Contains(e.env, provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath})
+		}
+	}
+	if !wrote || !ran {
+		t.Errorf("wrote kubeconfig = %v, command had KUBECONFIG = %v", wrote, ran)
+	}
+	if strings.Contains(errw.String(), "SECRETKEY") {
+		t.Error("credential on stderr")
+	}
+	if !strings.Contains(errw.String(), "dev container kube-clear api") {
+		t.Errorf("no removal hint:\n%s", errw.String())
+	}
+}
+
+func TestKubeBothFlags(t *testing.T) {
+	a := seedFake(t, model.StatusRunning)
+	f := named("prod-eu")
+	f.token = true
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, f, nil)
+	if exitCodeOf(err) != exitUsage {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+	if len(fake.execs) != 0 {
+		t.Errorf("ran %d execs after refusing", len(fake.execs))
+	}
+}
+
+func TestKubeContextBareNoTerminal(t *testing.T) {
+	noTerminal(t)
+	a := seedFake(t, model.StatusRunning)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext), nil)
+	if exitCodeOf(err) != exitUsage || !strings.Contains(err.Error(), "--kube-context=NAME") {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+}
+
+func TestKubeContextFlagParsing(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want kubeFlags
+	}{
+		{nil, kubeFlags{}},
+		{[]string{"--kube-context"}, named(askKubeContext)},
+		{[]string{"--kube-context=prod-eu"}, named("prod-eu")},
+		{[]string{"--kube-context="}, named("")},
+	} {
+		var f kubeFlags
+		cmd := &cobra.Command{Use: "x", RunE: func(*cobra.Command, []string) error { return nil }}
+		addKubeFlags(cmd, &f)
+		cmd.SetArgs(tc.args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if f != tc.want {
+			t.Errorf("%v: flags = %+v, want %+v", tc.args, f, tc.want)
+		}
+	}
+}
+
+func TestKubeContextEmpty(t *testing.T) {
+	a := seedFake(t, model.StatusRunning)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(""), nil)
+	if exitCodeOf(err) != exitUsage {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+}
+
+func TestStartAgentKubeContextAsksBeforeUp(t *testing.T) {
+	noTerminal(t)
+	a := seedFake(t, model.StatusStopped)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named(askKubeContext), nil)
+	if exitCodeOf(err) != exitUsage {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+	if slices.Contains(fake.log, "up") {
+		t.Errorf("started the container before asking: %v", fake.log)
+	}
+}
+
+func TestInjectKubeContextWarns(t *testing.T) {
+	a, _ := newTestApp(t)
+	var errw bytes.Buffer
+	a.errw = &errw
+	p := &recordingProvider{}
+	tg := &target{container: model.Container{Name: "api"}, provider: p}
+	cp := func(context.Context, string) (kubetoken.Copied, error) {
+		return kubetoken.Copied{Kubeconfig: []byte("x"), Exec: "aws", HostPaths: []string{"tokenFile"}}, nil
+	}
+	if _, err := a.injectKubeContextWith(context.Background(), tg, "prod-eu", cp); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"aws", "tokenFile"} {
+		if !strings.Contains(errw.String(), want) {
+			t.Errorf("no warning naming %s:\n%s", want, errw.String())
+		}
+	}
+	if len(p.execs) == 0 || p.execs[0].stdin != "x" {
+		t.Error("the kubeconfig was not written despite the warnings")
 	}
 }
