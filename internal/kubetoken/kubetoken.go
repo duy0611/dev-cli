@@ -133,6 +133,8 @@ type Copied struct {
 	// HostPaths names the user fields that point at a host file --flatten
 	// does not inline.
 	HostPaths []string
+
+	doc map[string]any
 }
 
 // Copy reads one context from the host kubeconfig with its cluster and user.
@@ -153,7 +155,7 @@ func Copy(ctx context.Context, kubeContext string) (Copied, error) {
 	}
 	doc["current-context"] = kubeContext
 
-	var c Copied
+	c := Copied{doc: doc}
 	if users := entries(doc, "users"); len(users) == 1 {
 		user, _ := users[0]["user"].(map[string]any)
 		if e, ok := user["exec"].(map[string]any); ok {
@@ -172,6 +174,37 @@ func Copy(ctx context.Context, kubeContext string) (Copied, error) {
 		return Copied{}, err
 	}
 	return c, nil
+}
+
+// Merge joins copied contexts into one kubeconfig whose current context is the
+// first one's. A cluster or user two contexts share is kept once: each came from
+// the same host view, where its name means one entry.
+func Merge(cs []Copied) ([]byte, error) {
+	if len(cs) == 0 {
+		return nil, errors.New("no context to merge")
+	}
+	if len(cs) == 1 {
+		return cs[0].Kubeconfig, nil
+	}
+	out := make(map[string]any, len(cs[0].doc))
+	for k, v := range cs[0].doc {
+		out[k] = v
+	}
+	for _, key := range []string{"clusters", "users", "contexts"} {
+		seen := map[string]bool{}
+		var list []any
+		for _, c := range cs {
+			for _, e := range entries(c.doc, key) {
+				n, _ := e["name"].(string)
+				if !seen[n] {
+					seen[n] = true
+					list = append(list, e)
+				}
+			}
+		}
+		out[key] = list
+	}
+	return yaml.Marshal(out)
 }
 
 func entries(doc map[string]any, key string) []map[string]any {

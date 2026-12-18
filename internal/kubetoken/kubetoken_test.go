@@ -364,3 +364,76 @@ func TestCopyUnknownContext(t *testing.T) {
 		t.Errorf("err = %v; want the context named", err)
 	}
 }
+
+func TestMerge(t *testing.T) {
+	stubKubectl(t, `case "$*" in
+"--context prod-eu config view --minify --flatten -o json") /bin/cat <<'JSON'
+{"apiVersion":"v1","kind":"Config",
+"clusters":[{"name":"prod","cluster":{"server":"https://prod:6443"}}],
+"users":[{"name":"me","user":{"token":"A"}}],
+"contexts":[{"name":"prod-eu","context":{"cluster":"prod","user":"me"}}]}
+JSON
+;;
+"--context prod-admin config view --minify --flatten -o json") /bin/cat <<'JSON'
+{"apiVersion":"v1","kind":"Config",
+"clusters":[{"name":"prod","cluster":{"server":"https://prod:6443"}}],
+"users":[{"name":"admin","user":{"token":"B"}}],
+"contexts":[{"name":"prod-admin","context":{"cluster":"prod","user":"admin"}}]}
+JSON
+;;
+*) exit 9 ;;
+esac`)
+	var cs []Copied
+	for _, n := range []string{"prod-eu", "prod-admin"} {
+		c, err := Copy(context.Background(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs = append(cs, c)
+	}
+	kc, err := Merge(cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Kind     string `yaml:"kind"`
+		Current  string `yaml:"current-context"`
+		Clusters []struct {
+			Name string `yaml:"name"`
+		} `yaml:"clusters"`
+		Users []struct {
+			Name string         `yaml:"name"`
+			User map[string]any `yaml:"user"`
+		} `yaml:"users"`
+		Contexts []struct {
+			Name string `yaml:"name"`
+		} `yaml:"contexts"`
+	}
+	if err := yaml.Unmarshal(kc, &doc); err != nil {
+		t.Fatalf("kubeconfig does not parse: %v\n%s", err, kc)
+	}
+	if doc.Kind != "Config" || doc.Current != "prod-eu" {
+		t.Errorf("kind = %q, current-context = %q; want the first context current", doc.Kind, doc.Current)
+	}
+	if len(doc.Clusters) != 1 || doc.Clusters[0].Name != "prod" {
+		t.Errorf("clusters = %+v; want the shared one once", doc.Clusters)
+	}
+	if len(doc.Users) != 2 || doc.Users[0].User["token"] != "A" || doc.Users[1].User["token"] != "B" {
+		t.Errorf("users = %+v", doc.Users)
+	}
+	if len(doc.Contexts) != 2 || doc.Contexts[0].Name != "prod-eu" || doc.Contexts[1].Name != "prod-admin" {
+		t.Errorf("contexts = %+v", doc.Contexts)
+	}
+}
+
+func TestMergeOne(t *testing.T) {
+	stubCopy(t, `{"token":"A"}`)
+	c, err := Copy(context.Background(), "prod-eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kc, err := Merge([]Copied{c})
+	if err != nil || string(kc) != string(c.Kubeconfig) {
+		t.Errorf("Merge of one = %v\n%s\nwant\n%s", err, kc, c.Kubeconfig)
+	}
+}
