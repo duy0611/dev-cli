@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -444,7 +445,7 @@ JSON
 esac`)
 }
 
-func named(ctx string) kubeFlags { return kubeFlags{context: ctx, contextSet: true} }
+func named(ctxs ...string) kubeFlags { return kubeFlags{contexts: ctxs, contextSet: true} }
 
 func TestExecKubeContextNamed(t *testing.T) {
 	noTerminal(t)
@@ -514,6 +515,9 @@ func TestKubeContextFlagParsing(t *testing.T) {
 		{[]string{"--kube-context"}, named(askKubeContext)},
 		{[]string{"--kube-context=prod-eu"}, named("prod-eu")},
 		{[]string{"--kube-context="}, named("")},
+		{[]string{"--kube-context=prod-eu,prod-us"}, named("prod-eu", "prod-us")},
+		{[]string{"--kube-context=prod-eu", "--kube-context=prod-us"}, named("prod-eu", "prod-us")},
+		{[]string{"--kube-context=prod-eu,"}, named("prod-eu", "")},
 	} {
 		var f kubeFlags
 		cmd := &cobra.Command{Use: "x", RunE: func(*cobra.Command, []string) error { return nil }}
@@ -522,7 +526,7 @@ func TestKubeContextFlagParsing(t *testing.T) {
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
 		}
-		if f != tc.want {
+		if !reflect.DeepEqual(f, tc.want) {
 			t.Errorf("%v: flags = %+v, want %+v", tc.args, f, tc.want)
 		}
 	}
@@ -554,8 +558,8 @@ func TestInjectKubeContextWarns(t *testing.T) {
 	a.errw = &errw
 	p := &recordingProvider{}
 	tg := &target{container: model.Container{Name: "api"}, provider: p}
-	cp := kubetoken.Copied{Kubeconfig: []byte("x"), Exec: "aws", HostPaths: []string{"tokenFile"}}
-	if _, err := a.injectKubeContext(context.Background(), tg, "prod-eu", cp); err != nil {
+	cp := kubetoken.Copied{Kubeconfig: []byte("kind: Config\n"), Exec: "aws", HostPaths: []string{"tokenFile"}}
+	if _, err := a.injectKubeContexts(context.Background(), tg, []string{"prod-eu"}, []kubetoken.Copied{cp}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"aws", "tokenFile"} {
@@ -563,7 +567,7 @@ func TestInjectKubeContextWarns(t *testing.T) {
 			t.Errorf("no warning naming %s:\n%s", want, errw.String())
 		}
 	}
-	if len(p.execs) == 0 || p.execs[0].stdin != "x" {
+	if len(p.execs) == 0 || !strings.Contains(p.execs[0].stdin, "kind") {
 		t.Error("the kubeconfig was not written despite the warnings")
 	}
 }
@@ -628,5 +632,108 @@ func TestKubeContextHelpHidesSentinel(t *testing.T) {
 	addKubeFlags(cmd, &f)
 	if u := cmd.Flags().FlagUsages(); !strings.Contains(u, "--kube-context[=CONTEXT] ") || strings.Contains(u, `"`) {
 		t.Errorf("usage:\n%s", u)
+	}
+}
+
+func TestExecKubeContextSeveral(t *testing.T) {
+	noTerminal(t)
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	stubBin(t, dir, "kubectl", `case "$*" in
+"--context prod-eu config view --minify --flatten -o json") /bin/cat <<'JSON'
+{"kind":"Config","clusters":[{"name":"c","cluster":{"server":"https://prod:6443"}}],
+"users":[{"name":"me","user":{"client-key-data":"SECRETKEY"}}],
+"contexts":[{"name":"prod-eu","context":{"cluster":"c","user":"me"}}]}
+JSON
+;;
+"--context staging config view --minify --flatten -o json") /bin/cat <<'JSON'
+{"kind":"Config","clusters":[{"name":"s","cluster":{"server":"https://staging:6443"}}],
+"users":[{"name":"me-staging","user":{"client-key-data":"OTHERKEY"}}],
+"contexts":[{"name":"staging","context":{"cluster":"s","user":"me-staging"}}]}
+JSON
+;;
+*) exit 9 ;;
+esac`)
+	a := seedFake(t, model.StatusRunning)
+	var errw bytes.Buffer
+	a.errw = &errw
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"},
+		named("prod-eu", "staging", "prod-eu"), nil); err != nil {
+		t.Fatal(err)
+	}
+	var writes []string
+	for _, e := range fake.execs {
+		if e.stdin != "" {
+			writes = append(writes, e.stdin)
+		}
+	}
+	if len(writes) != 1 {
+		t.Fatalf("%d kubeconfig writes, want one file holding both", len(writes))
+	}
+	for _, want := range []string{"SECRETKEY", "OTHERKEY", "current-context: prod-eu"} {
+		if !strings.Contains(writes[0], want) {
+			t.Errorf("kubeconfig lacks %q:\n%s", want, writes[0])
+		}
+	}
+	if n := strings.Count(writes[0], "name: prod-eu"); n != 1 {
+		t.Errorf("prod-eu appears %d times; a repeated name is copied once", n)
+	}
+	if !strings.Contains(errw.String(), "prod-eu, staging") {
+		t.Errorf("stderr does not name both contexts:\n%s", errw.String())
+	}
+}
+
+func TestKubeContextBareWithNames(t *testing.T) {
+	a := seedFake(t, model.StatusRunning)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext, "prod-eu"), nil)
+	if exitCodeOf(err) != exitUsage {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+	if len(fake.execs) != 0 {
+		t.Errorf("ran %d execs after refusing", len(fake.execs))
+	}
+}
+
+func TestKubeContextEmptyInList(t *testing.T) {
+	a := seedFake(t, model.StatusRunning)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu", ""), nil)
+	if exitCodeOf(err) != exitUsage {
+		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
+	}
+}
+
+func TestChooseManyUsesFzfMulti(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	argv := filepath.Join(dir, "argv")
+	stubBin(t, dir, "fzf", "echo \"$*\" > '"+argv+"'\n/bin/cat >/dev/null\nprintf 'staging\\nprod-eu\\n'")
+
+	var out bytes.Buffer
+	c := chooser{prompt: newPrompter(strings.NewReader(""), &out), out: &out}
+	got, err := c.chooseMany(context.Background(), "context", []string{"prod-eu", "staging"}, "prod-eu")
+	if err != nil || !slices.Equal(got, []string{"staging", "prod-eu"}) {
+		t.Errorf("chooseMany = %q, %v", got, err)
+	}
+	if b, _ := os.ReadFile(argv); !strings.Contains(string(b), "--multi") {
+		t.Errorf("fzf not run with --multi: %s", b)
+	}
+}
+
+func TestChooseManyWithoutFzf(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{"staging, prod-eu\n", []string{"staging", "prod-eu"}},
+		{"\n", []string{"prod-eu"}},
+		{"staging,,\n", []string{"staging"}},
+	} {
+		var out bytes.Buffer
+		c := chooser{prompt: newPrompter(strings.NewReader(tc.in), &out), out: &out}
+		got, err := c.chooseMany(context.Background(), "context", []string{"prod-eu", "staging"}, "prod-eu")
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%q: chooseMany = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
 	}
 }

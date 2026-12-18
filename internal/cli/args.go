@@ -1,6 +1,10 @@
 package cli
 
-import "github.com/spf13/cobra"
+import (
+	"slices"
+
+	"github.com/spf13/cobra"
+)
 
 // Cobra reports a wrong argument count as a plain error, which exits 1. These
 // wrappers make it a usage error, exit 2.
@@ -55,7 +59,7 @@ func nameArgs(kube *kubeFlags, dashed bool) cobra.PositionalArgs {
 		if n == 1 {
 			return nil
 		}
-		if kube.contextSet && kube.context == askKubeContext {
+		if kube.contextSet && slices.Contains(kube.contexts, askKubeContext) {
 			return usageErrorf("--kube-context takes its value after =; use --kube-context=%s", args[1])
 		}
 		return usageErrorf("unexpected argument %q after the container name", args[1])

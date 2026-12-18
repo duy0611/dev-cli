@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +35,8 @@ var writeKubeconfigCmd = []string{"sh", "-c",
 // kubeFlags are --kube-token and --kube-context as given on one command.
 type kubeFlags struct {
 	token bool
-	// context is the name given, askKubeContext for the bare flag.
-	context    string
+	// contexts are the names given, in order; askKubeContext for a bare flag.
+	contexts   []string
 	contextSet bool
 }
 
@@ -47,13 +48,14 @@ const askKubeContext = "CONTEXT"
 // =NAME is refused rather than read as unset.
 type kubeContextValue struct{ f *kubeFlags }
 
-func (v kubeContextValue) String() string { return v.f.context }
+func (v kubeContextValue) String() string { return strings.Join(v.f.contexts, ",") }
 
 // Type is empty so help reads --kube-context[=CONTEXT], with no value name for
 // a space form that would not parse.
 func (v kubeContextValue) Type() string { return "" }
 func (v kubeContextValue) Set(s string) error {
-	v.f.context, v.f.contextSet = s, true
+	v.f.contexts = append(v.f.contexts, strings.Split(s, ",")...)
+	v.f.contextSet = true
 	return nil
 }
 
@@ -63,8 +65,8 @@ func addKubeFlags(cmd *cobra.Command, f *kubeFlags) {
 	cmd.Flags().BoolVar(&f.token, "kube-token", false,
 		"mint a short-lived service account token on the host and point KUBECONFIG at it")
 	cmd.Flags().Var(kubeContextValue{f}, "kube-context",
-		"copy one context from the host kubeconfig, credentials included, and point KUBECONFIG at it; "+
-			"=CONTEXT names it and skips the question")
+		"copy contexts from the host kubeconfig, credentials included, and point KUBECONFIG at them; "+
+			"=CONTEXT[,CONTEXT...] names them and skips the question, the first named is current; repeatable")
 	cmd.Flags().Lookup("kube-context").NoOptDefVal = askKubeContext
 	_ = cmd.RegisterFlagCompletionFunc("kube-context", completeKubeContexts)
 }
@@ -77,23 +79,27 @@ func completeKubeContexts(cmd *cobra.Command, _ []string, _ string) ([]string, c
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
-// kubeAccess is what one command asked for: a token to mint or a context
+// kubeAccess is what one command asked for: a token to mint or contexts
 // already copied. A nil *kubeAccess is neither.
 type kubeAccess struct {
-	token   *kubetoken.Request
-	context string
-	copied  kubetoken.Copied
+	token    *kubetoken.Request
+	contexts []string
+	copied   []kubetoken.Copied
 }
 
-// askKube asks only for what was wanted, and copies a context right away. Called
-// before the container starts, so a host-side failure starts nothing.
+// askKube asks only for what was wanted, and copies the contexts right away.
+// Called before the container starts, so a host-side failure starts nothing.
 func askKube(ctx context.Context, f kubeFlags) (*kubeAccess, error) {
 	k, err := askKubeOnly(ctx, f)
 	if err != nil || k == nil || k.token != nil {
 		return k, err
 	}
-	if k.copied, err = kubetoken.Copy(ctx, k.context); err != nil {
-		return nil, err
+	for _, name := range k.contexts {
+		c, err := kubetoken.Copy(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		k.copied = append(k.copied, c)
 	}
 	return k, nil
 }
@@ -110,23 +116,37 @@ func askKubeOnly(ctx context.Context, f kubeFlags) (*kubeAccess, error) {
 		return &kubeAccess{token: &req}, nil
 	case !f.contextSet:
 		return nil, nil
-	case f.context == "":
-		return nil, usageErrorf("--kube-context= names no context; give --kube-context=NAME, or --kube-context to pick one")
-	case f.context != askKubeContext:
-		return &kubeAccess{context: f.context}, nil
+	case slices.Contains(f.contexts, ""):
+		return nil, usageErrorf("--kube-context= names no context; give --kube-context=NAME, or --kube-context to pick")
+	case !slices.Contains(f.contexts, askKubeContext):
+		return &kubeAccess{contexts: unique(f.contexts)}, nil
+	case len(f.contexts) > 1:
+		return nil, usageErrorf("--kube-context with no value asks which contexts to copy; " +
+			"give it alone, or name every context with --kube-context=NAME")
 	}
 	if !isTerminal(os.Stdin) {
-		return nil, usageErrorf("--kube-context asks which context to copy and needs a terminal; " +
-			"name it with --kube-context=NAME")
+		return nil, usageErrorf("--kube-context asks which contexts to copy and needs a terminal; " +
+			"name them with --kube-context=NAME")
 	}
-	name, err := newChooser().askContext(ctx)
+	names, err := newChooser().askContexts(ctx)
 	if errors.Is(err, errPickCancelled) {
 		return nil, errors.New("cancelled")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &kubeAccess{context: name}, nil
+	return &kubeAccess{contexts: unique(names)}, nil
+}
+
+// unique keeps the first of each name, so the first named stays current.
+func unique(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // applyKube writes what was asked for. Without a request, environ is returned
@@ -141,7 +161,7 @@ func (a *app) applyKube(ctx context.Context, t *target, k *kubeAccess,
 	if k.token != nil {
 		kv, err = a.injectKubeToken(ctx, t, *k.token)
 	} else {
-		kv, err = a.injectKubeContext(ctx, t, k.context, k.copied)
+		kv, err = a.injectKubeContexts(ctx, t, k.contexts, k.copied)
 	}
 	if err != nil {
 		return nil, err
@@ -156,7 +176,7 @@ func (k *kubeAccess) contextUsed() string {
 	if k == nil {
 		return ""
 	}
-	return k.context
+	return strings.Join(k.contexts, ",")
 }
 
 // askKubeToken asks which token to mint. Called before the container starts, so
@@ -198,6 +218,19 @@ func (c chooser) askContext(ctx context.Context) (string, error) {
 		return "", errors.New("the host kubeconfig has no contexts")
 	}
 	return c.choose(ctx, "context", contexts, current)
+}
+
+// askContexts picks one or more of the host kubeconfig's contexts, the current
+// one first.
+func (c chooser) askContexts(ctx context.Context) ([]string, error) {
+	contexts, current, err := kubetoken.Contexts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(contexts) == 0 {
+		return nil, errors.New("the host kubeconfig has no contexts")
+	}
+	return c.chooseMany(ctx, "context", contexts, current)
 }
 
 func (c chooser) ask(ctx context.Context) (kubetoken.Request, error) {
@@ -260,11 +293,40 @@ func (c chooser) choose(ctx context.Context, label string, items []string, def s
 	return answer, nil
 }
 
+// chooseMany is choose for several picks: tab marks them in fzf, and the
+// plain prompt takes a comma-separated list.
+func (c chooser) chooseMany(ctx context.Context, label string, items []string, def string) ([]string, error) {
+	items = defaultFirst(items, def)
+	if _, err := exec.LookPath("fzf"); err == nil {
+		pick, err := fzf(ctx, label, items, "--multi")
+		if err != nil {
+			return nil, err
+		}
+		return strings.Split(pick, "\n"), nil
+	}
+	fmt.Fprintf(c.out, "%ss: %s\n", label, strings.Join(items, ", "))
+	answer, err := c.prompt.ask(label+"s, comma-separated", def)
+	if err != nil {
+		return nil, err
+	}
+	var picks []string
+	for _, p := range strings.Split(answer, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			picks = append(picks, p)
+		}
+	}
+	if len(picks) == 0 {
+		return nil, errPickCancelled
+	}
+	return picks, nil
+}
+
 // fzf takes the choices on stdin and returns the pick on stdout; it draws on
 // /dev/tty itself.
-func fzf(ctx context.Context, label string, items []string) (string, error) {
+func fzf(ctx context.Context, label string, items []string, extra ...string) (string, error) {
 	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, "fzf", "--prompt", label+"> ", "--height", "40%", "--reverse")
+	args := append([]string{"--prompt", label + "> ", "--height", "40%", "--reverse"}, extra...)
+	cmd := exec.CommandContext(ctx, "fzf", args...)
 	cmd.Stdin = strings.NewReader(strings.Join(items, "\n") + "\n")
 	cmd.Stdout = &out
 	cmd.Stderr = os.Stderr
@@ -351,24 +413,35 @@ func (a *app) injectKubeTokenWith(ctx context.Context, t *target, req kubetoken.
 	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
 }
 
-// injectKubeContext writes a copied host context into the running container,
-// returning the variable that points at it.
-func (a *app) injectKubeContext(ctx context.Context, t *target, name string,
-	c kubetoken.Copied) (provider.EnvVar, error) {
-	if c.Exec != "" {
-		warnf(a, "context %s authenticates through %s; the container needs that command and a login for it",
-			name, c.Exec)
+// injectKubeContexts writes copied host contexts into the running container as
+// one kubeconfig, returning the variable that points at it.
+func (a *app) injectKubeContexts(ctx context.Context, t *target, names []string,
+	copied []kubetoken.Copied) (provider.EnvVar, error) {
+	for i, c := range copied {
+		if c.Exec != "" {
+			warnf(a, "context %s authenticates through %s; the container needs that command and a login for it",
+				names[i], c.Exec)
+		}
+		if len(c.HostPaths) > 0 {
+			warnf(a, "context %s's user names a host file in %s; that path means nothing in the container",
+				names[i], strings.Join(c.HostPaths, ", "))
+		}
 	}
-	if len(c.HostPaths) > 0 {
-		warnf(a, "context %s's user names a host file in %s; that path means nothing in the container",
-			name, strings.Join(c.HostPaths, ", "))
-	}
-	a.record("kube-context", t.workspace.Name, t.container.Name, map[string]any{"context": name})
-	if err := a.writeKubeconfig(ctx, t, c.Kubeconfig); err != nil {
+	doc, err := kubetoken.Merge(copied)
+	if err != nil {
 		return provider.EnvVar{}, err
 	}
-	warnf(a, "copied context %s into %s; remove it with: dev container kube-clear %s",
-		name, t.container.Name, t.container.Name)
+	a.record("kube-context", t.workspace.Name, t.container.Name,
+		map[string]any{"context": strings.Join(names, ",")})
+	if err := a.writeKubeconfig(ctx, t, doc); err != nil {
+		return provider.EnvVar{}, err
+	}
+	what := "context " + names[0]
+	if len(names) > 1 {
+		what = "contexts " + strings.Join(names, ", ")
+	}
+	warnf(a, "copied %s into %s; remove it with: dev container kube-clear %s",
+		what, t.container.Name, t.container.Name)
 	return provider.EnvVar{Key: kubeconfigKey, Value: kubeconfigPath}, nil
 }
 
