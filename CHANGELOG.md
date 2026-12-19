@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.32.0](https://github.com/duy0611/dev-cli/compare/v0.31.0...v0.32.0) (2026-12-19)
+
+
+### Features
+
+* **agent:** run goose and omp as agents ([50ffe42](https://github.com/duy0611/dev-cli/commit/50ffe42f2916baaf3fcc3f5856006ce7c84e231f))
+* **dcgen:** add goose, omp and bun to the tool catalog ([14a2196](https://github.com/duy0611/dev-cli/commit/14a2196d26c8344db0a0584871baeaf95cd174c0))
+
+
+### Bug Fixes
+
+* **agent:** keep goose server args and read a null config.yaml as empty ([05976db](https://github.com/duy0611/dev-cli/commit/05976dbe388da015515307a7ee12fddcf3b9c3c1))
+* **dcgen:** install goose from its latest stable release ([fc4c834](https://github.com/duy0611/dev-cli/commit/fc4c834b6d8a2667b96428dc883416ee33ab8dc6))
+
 ## [0.31.0](https://github.com/duy0611/dev-cli/compare/v0.30.0...v0.31.0) (2026-12-19)
 
 
