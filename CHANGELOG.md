@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.0](https://github.com/duy0611/dev-cli/compare/v0.30.0...v0.31.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** let --kube-context copy several contexts ([8ec59c2](https://github.com/duy0611/dev-cli/commit/8ec59c278bc10252f8711f62aef9dbd84d46471c))
+* **kubetoken:** merge copied contexts into one kubeconfig ([320a2e7](https://github.com/duy0611/dev-cli/commit/320a2e7204fe77347b962fd45f132b8a8f941595))
+
 ## [0.30.0](https://github.com/duy0611/dev-cli/compare/v0.29.0...v0.30.0) (2026-12-14)
 
 
