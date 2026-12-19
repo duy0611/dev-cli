@@ -94,11 +94,14 @@ var catalog = []Tool{
 	// Not devcontainers-extra/codename-goose-cli: it passes gh-release no
 	// assetRegex, and goose ships several Linux builds per architecture, so
 	// that install stops at "Too many matches". The musl build is static.
+	// gh-release's "latest" is the natural-sort maximum of recent tags, so
+	// without releaseTagRegex it picks a prerelease such as v2.0.0-rc-04-27-0.
 	{ID: "goose", Summary: "Goose agent", Feature: ghReleaseFeature,
 		Options: map[string]any{
-			"repo":        "aaif-goose/goose",
-			"binaryNames": "goose",
-			"assetRegex":  `^goose-[^-]+-unknown-linux-musl\.tar\.gz$`,
+			"repo":            "aaif-goose/goose",
+			"binaryNames":     "goose",
+			"assetRegex":      `^goose-[^-]+-unknown-linux-musl\.tar\.gz$`,
+			"releaseTagRegex": `^v[0-9]+\.[0-9]+\.[0-9]+$`,
 		}},
 	{ID: "helm", Summary: "Helm", Official: true, Feature: kubeFeature},
 	{ID: "hermes", Summary: "Hermes agent",

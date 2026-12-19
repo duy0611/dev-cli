@@ -648,3 +648,25 @@ func TestGooseAssetRegexPicksOneBuildPerArch(t *testing.T) {
 		}
 	}
 }
+
+// gh-release takes the natural-sort maximum of the recent release tags, which
+// would be a prerelease: goose v2.0.0-rc-04-27-0 ships only desktop builds.
+func TestGooseReleaseTagRegexSkipsPrereleases(t *testing.T) {
+	tool, _ := Lookup("goose")
+	pattern, _ := tool.Options["releaseTagRegex"].(string)
+	if pattern == "" {
+		t.Fatal("goose has no releaseTagRegex")
+	}
+	re := regexp.MustCompile(pattern)
+	for tag, want := range map[string]bool{
+		"v1.64.0":                            true,
+		"v2.0.0":                             true,
+		"v2.0.0-rc-04-27-0":                  false,
+		"1.11.0-nightly.20251023.8d9c19f2c2": false,
+		"stable":                             false,
+	} {
+		if re.MatchString(tag) != want {
+			t.Errorf("%s: match = %v, want %v", tag, !want, want)
+		}
+	}
+}
