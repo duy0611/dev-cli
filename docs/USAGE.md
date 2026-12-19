@@ -98,8 +98,8 @@ dev container start-agent-team api \
 ```
 
 `--lead` and `--workers` take `claude` or `opencode`, in any combination, and
-both tools have to be installed in the image already. `hermes` and `codex` are
-refused, exit 2: neither runs unattended the way a worker has to. `--worker` is
+both tools have to be installed in the image already. Any other agent is
+refused, exit 2: the team drives workers only through these two. `--worker` is
 `ROLE` or `ROLE=MODEL`, one per role, and repeats up to five times. The model
 is a tier (see [Model tiers](#model-tiers)) or a model name, passed through in
 the worker tool's own syntax: opencode wants `provider/model` and Claude an
@@ -493,13 +493,18 @@ The argv each agent gets, after its binary:
 | `claude` | `--continue PROMPT` | `PROMPT` |
 | `opencode` | `--continue --prompt PROMPT` | `--prompt PROMPT` |
 | `hermes` | `chat --continue --query PROMPT` | `chat --query PROMPT` |
+| `goose` | `run --interactive --resume --text=PROMPT` | `run --interactive --text=PROMPT` |
+| `omp` | `--continue -- PROMPT` | `-- PROMPT` |
 
 `codex` cannot take a first message, so `--agent codex` is refused; use
 `--print`. `claude`'s combination was checked against the real CLI;
-`opencode`'s and `hermes`'s come from their documentation and were not
-confirmed here — if one of them ignores the prompt, rerun with `--new-session`
-or use `--print`. Hermes keeps its interactive mode only on a real TTY, which
-the exec gives it; what its bare `--continue` resumes was not checked here.
+`opencode`'s and `hermes`'s come from their documentation, and `goose`'s and
+`omp`'s from their source; none was confirmed against a running agent — if one
+of them ignores the prompt, rerun with `--new-session` or use `--print`. Hermes
+keeps its interactive mode only on a real TTY, which the exec gives it; what
+its bare `--continue` resumes was not checked here. goose's `--resume` fails
+when the container has no goose session yet: use `--new-session` the first
+time.
 
 After a send, the next `edit` starts with a `# Last review` block listing what
 was sent and when, and marks the hunks that changed since with
@@ -1319,9 +1324,10 @@ dev container create api --folder ~/code/api
 `--no-persist-state` opts out, and containers created before this existed stay
 as they were — `dev container list` shows which is which under STATE.
 
-It covers Claude Code, Codex, Hermes and opencode, each pointed at its own
+It covers Claude Code, Codex, goose, Hermes, omp and opencode, each pointed at its own
 directory on the volume by the variable it documents for the purpose —
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`, `OPENCODE_CONFIG_DIR` — plus
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GOOSE_PATH_ROOT`, `HERMES_HOME`,
+`PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR` — plus
 a global gitconfig at `GIT_CONFIG_GLOBAL`. Set any of those as a workspace
 setting and yours wins.
 
@@ -1393,7 +1399,7 @@ dev container create api --folder ~/code/api
 ```
 
 `create` applies the file once the container is running — Claude Code through
-its own CLI, opencode and hermes by writing their config files — and `rebuild`
+its own CLI, opencode, hermes, goose and omp by writing their config files — and `rebuild`
 applies it again. `start` does not: like a `devcontainer.json`, an edit waits
 for a rebuild. After `create --no-start`, the first `start` applies it. An
 `opencode.config_file` replaces the container's `opencode.json` when it is
@@ -1402,7 +1408,7 @@ applied; without one, the declared entries are merged into the existing file.
 - **Top level vs. per agent.** `skills` and `mcp` at the top reach every agent
   installed in the container; each agent's own section adds more. `plugins`
   exists only under `claude` and `opencode`, `marketplaces` only under `claude`.
-  hermes has no plugins. A per-agent MCP server with a top-level server's name
+  hermes, goose and omp have no plugins. A per-agent MCP server with a top-level server's name
   replaces it for that agent.
 - **An opencode document can be the whole file.** `opencode.config_file` names
   a JSON or JSONC document, relative to this file or absolute; `~` is not
@@ -1421,6 +1427,13 @@ applied; without one, the declared entries are merged into the existing file.
   workspace's settings. A reference no setting defines is a warning. An
   opencode `config_file` uses opencode's own `{env:NAME}` for the same thing;
   both read the same workspace settings.
+- **goose resolves fewer references.** It expands `${NAME}` only in a remote
+  server's `url` and `headers`, and in a local server's `env` only as
+  `KEY: ${KEY}`; `dev` hands those names to goose as `env_keys`, read from the
+  container's environment. A reference anywhere else — in `command`, `args`,
+  or an `env` value of another shape — fails the apply naming the server.
+  Declare a goose-shaped server of the same name under `goose.mcp` to replace
+  it for goose.
 - **An agent the container lacks is skipped with a warning**, so one file works
   across containers with different tools. A step that fails — a plugin that
   does not exist, a marketplace that cannot be reached — fails the command; the
@@ -2058,13 +2071,13 @@ dev container logs NAME [-f]
 dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent]
 dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
 dev container kube-clear NAME
-dev container start-agent NAME [--agent claude|codex|hermes|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+dev container start-agent NAME [--agent claude|codex|goose|hermes|omp|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container start-agent-team NAME --lead claude|opencode [--lead-model MODEL|TIER]
                                 --workers claude|opencode --worker ROLE[=MODEL|TIER]...
                                 [--tier TIER=MODEL]...
                                 [--worker-max-turns N] [--worker-timeout DURATION]
                                 [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
-dev container acp [NAME] [--workspace W] [--agent claude|codex|hermes|opencode] [--pass-env NAME]...
+dev container acp [NAME] [--workspace W] [--agent claude|codex|goose|hermes|omp|opencode] [--pass-env NAME]...
                        [--integration buzz] [--ssh-agent|--no-ssh-agent] [--trace FILE] [--print-harness]
                        [-- COMMAND [ARGS...]]
 dev container team list NAME [--run ID]
@@ -2275,8 +2288,8 @@ Giving both is exit 2. See
 [Run an agent team](#run-an-agent-team-experimental). It is experimental: its
 flags and the team folder may change without a migration. `--lead`, `--workers`
 and at least one `--worker` are required, and a missing one is exit 2 before the
-container is touched. `hermes` and `codex` are refused as either, exit 2: only
-`claude` and `opencode` run unattended workers. The lead and the workers may be
+container is touched. Any other agent is refused as either, exit 2: only
+`claude` and `opencode` run as team workers. The lead and the workers may be
 different tools; all workers are the same tool.
 
 | Flag | Meaning |
@@ -2367,7 +2380,7 @@ with no rebuild offer.
 
 | Flag | Meaning |
 |---|---|
-| `--agent` | `claude`, `codex`, `hermes` or `opencode`; default `claude`. Selects the adapter in the table below |
+| `--agent` | `claude`, `codex`, `goose`, `hermes`, `omp` or `opencode`; default `claude`. Selects the adapter in the table below |
 | `--workspace` | workspace to act on; default the active one |
 | `--integration` | add behaviour for one ACP client; only `buzz`, anything else is exit 2. Without it the command is a plain ACP agent. See the table below |
 | `--pass-env` | pass this host variable, by exact name; repeatable. A pattern is exit 2. With no `--integration`, only these are passed |
@@ -2384,6 +2397,8 @@ with no rebuild offer.
 | `codex` | `codex-acp` | | `codex-acp` |
 | `opencode` | `opencode acp` | | `opencode` |
 | `hermes` | `hermes acp` | | `hermes`; the catalog entry does not install hermes's `acp` extra, so `hermes acp` works only if the upstream installer includes it |
+| `goose` | `goose acp` | | `goose` |
+| `omp` | `omp acp` | | `omp`; an ACP session reads only the MCP servers its client sends, not `mcp.json` |
 
 **`--integration buzz`** adds:
 
@@ -2531,7 +2546,7 @@ file's path, which is kept. A successful edit removes the temporary file.
 
 | Flag | Meaning |
 |---|---|
-| `--agent ID` | which agent runs: `claude` (default), `opencode` or `hermes` |
+| `--agent ID` | which agent runs: `claude` (default), `opencode`, `hermes`, `goose` or `omp` |
 | `--new-session` | start a fresh session instead of continuing the agent's last |
 | `--print` | print the message instead of running an agent; cannot be combined with `--agent` or `--new-session` |
 
