@@ -1324,11 +1324,11 @@ dev container create api --folder ~/code/api
 `--no-persist-state` opts out, and containers created before this existed stay
 as they were — `dev container list` shows which is which under STATE.
 
-It covers Claude Code, Codex, goose, Hermes, omp and opencode, each pointed at its own
-directory on the volume by the variable it documents for the purpose —
+It covers Claude Code, Codex, goose, Hermes, omp and opencode, each pointed at
+its own directory on the volume by the variable it documents for the purpose —
 `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GOOSE_PATH_ROOT`, `HERMES_HOME`,
-`PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR` — plus
-a global gitconfig at `GIT_CONFIG_GLOBAL`. Set any of those as a workspace
+`PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR` — plus a global gitconfig at
+`GIT_CONFIG_GLOBAL`. Set any of those as a workspace
 setting and yours wins.
 
 **Credentials do not go on the volume.** Agents read those from the workspace's
@@ -1399,8 +1399,8 @@ dev container create api --folder ~/code/api
 ```
 
 `create` applies the file once the container is running — Claude Code through
-its own CLI, opencode, hermes, goose and omp by writing their config files — and `rebuild`
-applies it again. `start` does not: like a `devcontainer.json`, an edit waits
+its own CLI, opencode, hermes, goose and omp by writing their config files —
+and `rebuild` applies it again. `start` does not: like a `devcontainer.json`, an edit waits
 for a rebuild. After `create --no-start`, the first `start` applies it. An
 `opencode.config_file` replaces the container's `opencode.json` when it is
 applied; without one, the declared entries are merged into the existing file.
@@ -2398,7 +2398,7 @@ with no rebuild offer.
 | `opencode` | `opencode acp` | | `opencode` |
 | `hermes` | `hermes acp` | | `hermes`; the catalog entry does not install hermes's `acp` extra, so `hermes acp` works only if the upstream installer includes it |
 | `goose` | `goose acp` | | `goose` |
-| `omp` | `omp acp` | | `omp`; an ACP session reads only the MCP servers its client sends, not `mcp.json` |
+| `omp` | `omp acp` | | `omp`; an ACP session loads only the MCP servers its client sends; servers in `mcp.json` load only when named in omp's `mcp.acpServers` setting |
 
 **`--integration buzz`** adds:
 
