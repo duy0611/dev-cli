@@ -21,7 +21,7 @@ command. For what `dev` *is* and how it fits together, read the
   - [Declare a project's agent setup](#declare-a-projects-agent-setup)
   - [Commit a devcontainer.json that also works under dev](#commit-a-devcontainerjson-that-also-works-under-dev)
   - [Query a cluster from inside a container](#query-a-cluster-from-inside-a-container)
-  - [Give a container your own access to one cluster](#give-a-container-your-own-access-to-one-cluster)
+  - [Give a container your own access to a cluster](#give-a-container-your-own-access-to-a-cluster)
   - [Run a workspace in Kubernetes](#run-a-workspace-in-kubernetes)
   - [See what ran, and when](#see-what-ran-and-when)
   - [Clean up](#clean-up)
@@ -970,7 +970,7 @@ what follows is how to live with it.
   scoped to the one repository, with the shortest expiry that fits.
 - **Kubernetes:** `--kube-token`, minted for a ServiceAccount bound to the
   narrowest role that does the job. `--kube-context` copies your own access to
-  one cluster instead; use it only when a ServiceAccount cannot do the job, and
+  the clusters you name instead; use it only when a ServiceAccount cannot do the job, and
   remove it with `dev container kube-clear` when done. On the k8s provider,
   leave the pod's own ServiceAccount unbound.
 - **Logging in inside the container:** `claude /login` and `opencode auth login`
@@ -1639,38 +1639,52 @@ permissions unless someone has bound some to it. Leave that account unbound,
 and `--kube-token` and `--kube-context` stay the only ways a container gains
 cluster access.
 
-### Give a container your own access to one cluster
+### Give a container your own access to a cluster
 
 Sometimes a ServiceAccount is not enough: the agent needs to do what you can do
-on a cluster, for a while. `--kube-context` copies one context from your
-kubeconfig — its cluster and your credentials for it — into the container. The
-other contexts in your kubeconfig, and their credentials, stay on the host.
+on a cluster, for a while. `--kube-context` copies the contexts you pick from
+your kubeconfig — their clusters and your credentials for them — into the
+container. The other contexts in your kubeconfig, and their credentials, stay
+on the host.
 That is the difference from running the agent on your laptop, where it reaches
 all of them.
 
 Prefer `--kube-token` when it will do. What `--kube-context` hands over is
-**your identity** on that cluster, and a client certificate or static token in
+**your identity** on each cluster, and a client certificate or static token in
 it **does not expire on its own**. Removing it is your job:
 
 ```
 $ dev container start-agent api --kube-context
-context: prod-eu
+contexts, comma-separated [prod-eu]: prod-eu
 dev: copied context prod-eu into api; remove it with: dev container kube-clear api
 ...
 $ dev container kube-clear api
 removed the kubeconfig from api
 ```
 
-The flag alone asks which context, with `fzf` when it is installed.
-`--kube-context=NAME` names it and asks nothing, so it works without a terminal;
-the `=` is required, and `--kube-context NAME` is exit 2. The context is read on
-the host before anything starts, so a mistyped name fails without starting the
+The flag alone asks which contexts, with `fzf` when it is installed (tab marks
+several) or as a comma-separated list at the plain prompt.
+`--kube-context=NAME` names one and asks nothing, so it works without a
+terminal; the `=` is required, and `--kube-context NAME` is exit 2. Name more
+with a comma list, `--kube-context=prod-eu,staging`, or by repeating the flag,
+`--kube-context=prod-eu --kube-context=staging`; a name given twice is copied
+once. The bare flag together with a named one is exit 2.
+
+```
+$ dev container start-agent api --kube-context=prod-eu,staging
+dev: copied contexts prod-eu, staging into api; remove it with: dev container kube-clear api
+```
+
+All of them go into one kubeconfig, and the first named is its
+`current-context`, so a plain `kubectl` in the container talks to that one and
+`kubectl --context staging` to the other. Each context is read on the host
+before anything starts, so a mistyped name fails without starting the
 container. It works on `shell`, `exec`, `start-agent` and
 `start-agent-team`, and not together with `--kube-token`.
 
-`dev` runs `kubectl config view --minify --flatten` for that context on the
-host, so certificate data is inlined rather than left as host paths, and writes
-the result to the same `/tmp/dev-kube/config` as `--kube-token`. `KUBECONFIG`
+`dev` runs `kubectl config view --minify --flatten` for each context on the
+host, so certificate data is inlined rather than left as host paths, merges the
+results, and writes them to the same `/tmp/dev-kube/config` as `--kube-token`. `KUBECONFIG`
 points there only for commands run with the flag. `dev` warns, and copies
 anyway, when the context:
 
@@ -2041,15 +2055,15 @@ dev container rebuild NAME [--no-cache] [--tools LIST] [--accept-config]
                           [--add-folder PATH]... [--remove-folder PATH]...
                           [--mode guarded|unprotected|isolated]
 dev container logs NAME [-f]
-dev container shell NAME [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent]
-dev container exec NAME [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
+dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent]
+dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
 dev container kube-clear NAME
-dev container start-agent NAME [--agent claude|codex|hermes|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+dev container start-agent NAME [--agent claude|codex|hermes|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container start-agent-team NAME --lead claude|opencode [--lead-model MODEL|TIER]
                                 --workers claude|opencode --worker ROLE[=MODEL|TIER]...
                                 [--tier TIER=MODEL]...
                                 [--worker-max-turns N] [--worker-timeout DURATION]
-                                [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+                                [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container acp [NAME] [--workspace W] [--agent claude|codex|hermes|opencode] [--pass-env NAME]...
                        [--integration buzz] [--ssh-agent|--no-ssh-agent] [--trace FILE] [--print-harness]
                        [-- COMMAND [ARGS...]]
@@ -2237,13 +2251,15 @@ exit 2 — and a host `kubectl`. `shell` and `exec` refuse a stopped container
 before asking anything; `start-agent` asks before it starts one. See
 [Query a cluster from inside a container](#query-a-cluster-from-inside-a-container).
 
-**`--kube-context`**, on the same commands, copies one context from the host
+**`--kube-context`**, on the same commands, copies contexts from the host
 kubeconfig, credentials included, to the same file and sets `KUBECONFIG` for
-the command. Alone it asks which context and needs a terminal; `=CONTEXT` names
-it and does not. `--kube-context=` with no name, or both `--kube-token` and
-`--kube-context`, is exit 2. `shell` and `exec` refuse a stopped container
+the command. Alone it asks which contexts and needs a terminal;
+`=CONTEXT[,CONTEXT...]` names them and does not, and the flag repeats. The first
+named is the kubeconfig's current context. An empty name (`--kube-context=`,
+`--kube-context=a,`), the bare flag with a named one, or both `--kube-token`
+and `--kube-context`, is exit 2. `shell` and `exec` refuse a stopped container
 first; `start-agent` asks before it starts one. See
-[Give a container your own access to one cluster](#give-a-container-your-own-access-to-one-cluster).
+[Give a container your own access to a cluster](#give-a-container-your-own-access-to-a-cluster).
 
 **`kube-clear`** removes the kubeconfig either flag wrote. A stopped container
 is exit 3.
