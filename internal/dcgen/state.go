@@ -14,6 +14,9 @@ var stateEnv = map[string]string{
 	"CLAUDE_CONFIG_DIR": StateDir + "/claude",
 	"CODEX_HOME":        StateDir + "/codex",
 	"HERMES_HOME":       StateDir + "/hermes",
+	// Must be absolute, or goose ignores it. Moves sessions and logs too.
+	"GOOSE_PATH_ROOT":     StateDir + "/goose",
+	"PI_CODING_AGENT_DIR": StateDir + "/omp",
 	// Config only: opencode keeps auth.json elsewhere, so no credential is on
 	// the volume.
 	"OPENCODE_CONFIG_DIR": StateDir + "/opencode",

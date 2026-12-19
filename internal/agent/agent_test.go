@@ -67,6 +67,8 @@ func TestACPAdapters(t *testing.T) {
 		"opencode": "opencode acp",
 		"codex":    "codex-acp",
 		"hermes":   "hermes acp",
+		"goose":    "goose acp",
+		"omp":      "omp acp",
 	}
 	for id, argv := range want {
 		ag, err := Lookup(id)

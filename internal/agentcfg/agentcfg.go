@@ -27,7 +27,7 @@ const FileName = ".devcontainer/agents.yaml"
 
 // agents are the ids this file has a section for. codex is absent on purpose:
 // a codex: section is an unknown key.
-var agents = []string{"claude", "hermes", "opencode"}
+var agents = []string{"claude", "goose", "hermes", "omp", "opencode"}
 
 // Skill is one SKILL.md directory to place in an agent's skills directory.
 type Skill struct {
@@ -104,7 +104,8 @@ type rawOpencode struct {
 	MCP        map[string]MCPServer `yaml:"mcp"`
 }
 
-type rawHermes struct {
+// rawPlain is the section of an agent with only skills and MCP servers.
+type rawPlain struct {
 	Skills []rawSkill           `yaml:"skills"`
 	MCP    map[string]MCPServer `yaml:"mcp"`
 }
@@ -116,7 +117,9 @@ type rawFile struct {
 	MCP      map[string]MCPServer `yaml:"mcp"`
 	Claude   *rawClaude           `yaml:"claude"`
 	Opencode *rawOpencode         `yaml:"opencode"`
-	Hermes   *rawHermes           `yaml:"hermes"`
+	Hermes   *rawPlain            `yaml:"hermes"`
+	Goose    *rawPlain            `yaml:"goose"`
+	Omp      *rawPlain            `yaml:"omp"`
 }
 
 // Load reads and validates an agents.yaml. Every error names the file.
@@ -173,12 +176,19 @@ func Load(file string) (*Spec, error) {
 		}
 		s.sections["opencode"] = &sec
 	}
-	if h := raw.Hermes; h != nil {
-		sec, err := buildSection(file, base, "hermes.", h.Skills, h.MCP)
+	for _, p := range []struct {
+		id  string
+		raw *rawPlain
+	}{{"goose", raw.Goose}, {"hermes", raw.Hermes}, {"omp", raw.Omp}} {
+		if p.raw == nil {
+			continue
+		}
+		id := p.id
+		sec, err := buildSection(file, base, id+".", p.raw.Skills, p.raw.MCP)
 		if err != nil {
 			return nil, err
 		}
-		s.sections["hermes"] = &sec
+		s.sections[id] = &sec
 	}
 
 	// Per agent, across both layers: they share one skills directory.

@@ -138,7 +138,7 @@ func TestConfigurableIsSortedAndLeavesOutCodex(t *testing.T) {
 	for _, a := range Configurable() {
 		ids = append(ids, a.ID)
 	}
-	if !slices.Equal(ids, []string{"claude", "hermes", "opencode"}) {
+	if !slices.Equal(ids, []string{"claude", "goose", "hermes", "omp", "opencode"}) {
 		t.Errorf("Configurable = %v", ids)
 	}
 }

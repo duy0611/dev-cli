@@ -19,6 +19,10 @@ func TestPromptCommand(t *testing.T) {
 		{"opencode", false, []string{"opencode", "--prompt", text}},
 		{"hermes", true, []string{"hermes", "chat", "--continue", "--query", text}},
 		{"hermes", false, []string{"hermes", "chat", "--query", text}},
+		{"goose", true, []string{"goose", "run", "--interactive", "--resume", "--text=" + text}},
+		{"goose", false, []string{"goose", "run", "--interactive", "--text=" + text}},
+		{"omp", true, []string{"omp", "--continue", "--", text}},
+		{"omp", false, []string{"omp", "--", text}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.id, func(t *testing.T) {
