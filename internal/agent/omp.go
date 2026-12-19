@@ -63,16 +63,29 @@ func mergeOmp(current []byte, servers map[string]agentcfg.MCPServer) ([]byte, er
 		if s.Remote() {
 			entry.Type = "http"
 		}
-		b, err := json.Marshal(entry)
+		b, err := ompJSON(entry, "")
 		if err != nil {
 			return nil, err
 		}
 		existing[name] = b
 	}
-	b, err := json.Marshal(existing)
+	b, err := ompJSON(existing, "")
 	if err != nil {
 		return nil, err
 	}
 	doc["mcpServers"] = b
-	return json.MarshalIndent(doc, "", "  ")
+	return ompJSON(doc, "  ")
+}
+
+// ompJSON encodes without HTML escaping, which would write a URL's ampersand
+// as an escape sequence in a file the operator reads.
+func ompJSON(v any, indent string) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", indent)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }

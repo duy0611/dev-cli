@@ -191,3 +191,55 @@ func TestGooseDirExpands(t *testing.T) {
 		}
 	}
 }
+
+// A config file that holds only a null document is an empty one.
+func TestMergeGooseAndHermesOverANullDocument(t *testing.T) {
+	for _, cur := range []string{"---\n", "null\n", "~\n"} {
+		if _, err := mergeGoose([]byte(cur), gooseServers); err != nil {
+			t.Errorf("goose over %q: %v", cur, err)
+		}
+		if _, err := mergeHermes([]byte(cur), testServers); err != nil {
+			t.Errorf("hermes over %q: %v", cur, err)
+		}
+	}
+}
+
+func TestMergeGooseKeepsArgs(t *testing.T) {
+	out, err := mergeGoose(nil, map[string]agentcfg.MCPServer{"fs": {Command: "npx", Args: []string{"-y", "fs"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Extensions map[string]gooseExt `yaml:"extensions"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Extensions["fs"].Args; !reflect.DeepEqual(got, []string{"-y", "fs"}) {
+		t.Errorf("args = %v\n%s", got, out)
+	}
+	if strings.Count(string(out), "args:") != 1 {
+		t.Errorf("args written twice:\n%s", out)
+	}
+}
+
+func TestMergeOmpLeavesURLsReadable(t *testing.T) {
+	out, err := mergeOmp(nil, map[string]agentcfg.MCPServer{"w": {URL: "https://h/?a=1&b=2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "https://h/?a=1&b=2") {
+		t.Errorf("url escaped:\n%s", out)
+	}
+}
+
+func TestMergeOmpRefusesOtherShapes(t *testing.T) {
+	for _, cur := range []string{"[]", `{"mcpServers": []}`} {
+		if _, err := mergeOmp([]byte(cur), testServers); err == nil {
+			t.Errorf("accepted %s", cur)
+		}
+	}
+	if _, err := mergeOmp([]byte(`{"mcpServers": null}`), testServers); err != nil {
+		t.Errorf("null mcpServers: %v", err)
+	}
+}

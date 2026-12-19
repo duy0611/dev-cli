@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -63,7 +62,7 @@ func gooseExtensionFor(name string, s agentcfg.MCPServer) (gooseExtension, error
 			ext.EnvKeys = append(ext.EnvKeys, refNames(s.Headers[k])...)
 		}
 	} else {
-		ext.Type, ext.Cmd = "stdio", s.Command
+		ext.Type, ext.Cmd, ext.Args = "stdio", s.Command, s.Args
 		if len(refNames(s.Command)) > 0 {
 			return ext, refused("its command")
 		}
@@ -101,18 +100,9 @@ func refNames(s string) []string {
 // mergeGoose sets declared servers under extensions by name, keeping the
 // operator's comments and other keys.
 func mergeGoose(current []byte, servers map[string]agentcfg.MCPServer) ([]byte, error) {
-	var doc yaml.Node
-	if len(bytes.TrimSpace(current)) > 0 {
-		if err := yaml.Unmarshal(current, &doc); err != nil {
-			return nil, fmt.Errorf("config.yaml does not parse: %w", err)
-		}
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, errors.New("config.yaml is not a mapping")
+	doc, root, err := yamlConfig(current)
+	if err != nil {
+		return nil, err
 	}
 	exts, err := mappingUnder(root, "extensions")
 	if err != nil {
@@ -139,7 +129,7 @@ func mergeGoose(current []byte, servers map[string]agentcfg.MCPServer) ([]byte, 
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {

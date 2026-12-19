@@ -40,18 +40,9 @@ type hermesServer struct {
 // parsed node tree so the operator's comments and key order survive. ${NAME}
 // passes through for hermes to expand.
 func mergeHermes(current []byte, servers map[string]agentcfg.MCPServer) ([]byte, error) {
-	var doc yaml.Node
-	if len(bytes.TrimSpace(current)) > 0 {
-		if err := yaml.Unmarshal(current, &doc); err != nil {
-			return nil, fmt.Errorf("config.yaml does not parse: %w", err)
-		}
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, errors.New("config.yaml is not a mapping")
+	doc, root, err := yamlConfig(current)
+	if err != nil {
+		return nil, err
 	}
 	mcp, err := mappingUnder(root, "mcp_servers")
 	if err != nil {
@@ -68,7 +59,7 @@ func mergeHermes(current []byte, servers map[string]agentcfg.MCPServer) ([]byte,
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {
@@ -107,4 +98,26 @@ func setKey(m *yaml.Node, key string, val *yaml.Node) {
 		}
 	}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
+}
+
+// yamlConfig parses a config.yaml for editing. Empty, comment-only and null
+// documents all come back as an empty mapping.
+func yamlConfig(current []byte) (doc *yaml.Node, root *yaml.Node, err error) {
+	doc = &yaml.Node{}
+	if len(bytes.TrimSpace(current)) > 0 {
+		if err := yaml.Unmarshal(current, doc); err != nil {
+			return nil, nil, fmt.Errorf("config.yaml does not parse: %w", err)
+		}
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		doc = &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	}
+	root = doc.Content[0]
+	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
+		*root = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	}
+	if root.Kind != yaml.MappingNode {
+		return nil, nil, errors.New("config.yaml is not a mapping")
+	}
+	return doc, root, nil
 }
