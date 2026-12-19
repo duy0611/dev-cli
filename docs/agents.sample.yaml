@@ -17,7 +17,7 @@ version: 1
 # An agent the container does not have is skipped with a warning.
 # ---------------------------------------------------------------------------
 
-# Skills are SKILL.md directories. The one format all three agents share; each
+# Skills are SKILL.md directories, the one format every agent here shares; each
 # lands in the agent's own skills directory under the directory's name.
 # Re-applying replaces that directory; skills you added by hand are left alone.
 skills:
@@ -108,3 +108,16 @@ hermes:
       env:
         CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}
   # skills: []
+
+goose:
+  # goose has no plugins. Servers land in its config.yaml as extensions, and it
+  # resolves ${NAME} only in a remote server's url and headers, or as a local
+  # server's `KEY: ${KEY}` env entry — both shared servers above qualify. A
+  # reference anywhere else fails the apply; override the server here instead.
+  # skills: []
+  # mcp: {}
+
+omp:
+  # omp has no plugins. Servers land in its mcp.json.
+  # skills: []
+  # mcp: {}

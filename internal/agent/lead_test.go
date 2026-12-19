@@ -104,7 +104,7 @@ func TestOpencodeLead(t *testing.T) {
 }
 
 func TestLeadCommandRefusesAgentWithoutLead(t *testing.T) {
-	for _, id := range []string{"codex", "hermes"} {
+	for _, id := range []string{"codex", "goose", "hermes", "omp"} {
 		a, err := Lookup(id)
 		if err != nil {
 			t.Fatalf("Lookup(%q): %v", id, err)

@@ -204,10 +204,11 @@ refer to them by number, so the numbers are stable.
 
 10. **A container's agent state is a column, not a document field.** Every new
     container mounts a volume at `/var/dev-state` unless `--no-persist-state`,
-    with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`,
-    `OPENCODE_CONFIG_DIR` and `GIT_CONFIG_GLOBAL` pointing into it, so plugins
-    and settings outlive a rebuild. Each moves one tool's own directory; `XDG_*`
-    would have moved every XDG-aware program in the container. The column
+    with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GOOSE_PATH_ROOT`, `HERMES_HOME`,
+    `PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR` and `GIT_CONFIG_GLOBAL`
+    pointing into it, so plugins and settings outlive a rebuild. Each moves one
+    tool's own directory; `XDG_*` would have moved every XDG-aware program in
+    the container. The column
     defaults to 0 while `create` defaults it to 1: the migration's default
     speaks for rows that already exist, and those have no volume to mount.
 

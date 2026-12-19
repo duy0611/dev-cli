@@ -182,11 +182,11 @@ func TestCompleteDiffAgentOffersOnlyPromptAgents(t *testing.T) {
 	// `diff complete` starts the agent with a message; codex has no prompt
 	// mode and is refused, so it must not be offered.
 	got, directive := completeProbe(t, a, "diff", "complete", "--agent", "")
-	assertCandidates(t, got, directive, "claude", "hermes", "opencode")
+	assertCandidates(t, got, directive, "claude", "goose", "hermes", "omp", "opencode")
 
 	// An interactive agent accepts every agent this build knows.
 	got, directive = completeProbe(t, a, "container", "start-agent", "--agent", "")
-	assertCandidates(t, got, directive, "claude", "codex", "hermes", "opencode")
+	assertCandidates(t, got, directive, "claude", "codex", "goose", "hermes", "omp", "opencode")
 }
 
 func TestCompleteSSHAgentStateThenWorkspace(t *testing.T) {

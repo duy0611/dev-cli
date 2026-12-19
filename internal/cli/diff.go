@@ -84,7 +84,7 @@ func newDiffCompleteCmd(a *app) *cobra.Command {
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	cmd.Flags().StringVar(&agentID, "agent", "",
-		"which agent to run (claude, hermes, opencode); default claude")
+		"which agent to run ("+strings.Join(agent.PromptIDs(), ", ")+"); default claude")
 	cmd.Flags().BoolVar(&newSession, "new-session", false,
 		"start a new session instead of continuing the agent's last")
 	cmd.Flags().BoolVar(&printMsg, "print", false,

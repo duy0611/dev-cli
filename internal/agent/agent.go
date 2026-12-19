@@ -99,6 +99,16 @@ var registry = map[string]Agent{
 		Prompt: hermesPrompt, Resumes: true,
 		ACP: []string{"hermes", "acp"},
 	},
+	"goose": {
+		ID: "goose", Binary: "goose", Configure: configureGoose,
+		Prompt: goosePrompt, Resumes: true,
+		ACP: []string{"goose", "acp"},
+	},
+	"omp": {
+		ID: "omp", Binary: "omp", Configure: configureOmp,
+		Prompt: ompPrompt, Resumes: true,
+		ACP: []string{"omp", "acp"},
+	},
 }
 
 func claudePrompt(text string, resume bool) []string {
@@ -130,6 +140,25 @@ func hermesPrompt(text string, resume bool) []string {
 		return []string{"chat", "--continue", "--query", text}
 	}
 	return []string{"chat", "--query", text}
+}
+
+// goosePrompt uses run, since session takes no first message. The = form keeps
+// clap from reading a text that starts with "-" as a flag.
+func goosePrompt(text string, resume bool) []string {
+	args := []string{"run", "--interactive"}
+	if resume {
+		args = append(args, "--resume")
+	}
+	return append(args, "--text="+text)
+}
+
+// ompPrompt ends options with "--", so a text starting with "-" or "@" is not
+// read as a flag or a file to attach.
+func ompPrompt(text string, resume bool) []string {
+	if resume {
+		return []string{"--continue", "--", text}
+	}
+	return []string{"--", text}
 }
 
 // Lookup returns the agent with the given id.

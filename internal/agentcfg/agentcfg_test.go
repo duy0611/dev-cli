@@ -288,6 +288,8 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown top key", "version: 1\nplugins: []\n", "plugins"},
 		{"codex", "version: 1\ncodex: {}\n", "codex"},
 		{"hermes plugins", "version: 1\nhermes:\n  plugins: [x]\n", "plugins"},
+		{"goose plugins", "version: 1\ngoose:\n  plugins: [x]\n", "plugins"},
+		{"omp plugins", "version: 1\nomp:\n  plugins: [x]\n", "plugins"},
 		{"opencode marketplaces", "version: 1\nopencode:\n  marketplaces: {a: b}\n", "marketplaces"},
 		{"claude config_file", "version: 1\nclaude:\n  config_file: ./oc.json\n", "config_file"},
 		{"hermes config_file", "version: 1\nhermes:\n  config_file: ./oc.json\n", "config_file"},
@@ -374,5 +376,29 @@ func TestTheSampleLoads(t *testing.T) {
 		if _, ok := s.View(id); !ok {
 			t.Errorf("the sample says nothing to %s", id)
 		}
+	}
+}
+
+func TestGooseAndOmpSections(t *testing.T) {
+	s, err := Load(write(t, `version: 1
+mcp:
+  shared: {command: a}
+goose:
+  mcp:
+    g: {url: https://g}
+omp:
+  skills:
+    - path: s
+`, map[string]string{"s/SKILL.md": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := s.View("goose")
+	if !ok || g.MCP["g"].URL == "" || g.MCP["shared"].Command != "a" {
+		t.Errorf("goose view = %+v, %v", g, ok)
+	}
+	o, ok := s.View("omp")
+	if !ok || len(o.Skills) != 1 || o.MCP["shared"].Command != "a" || o.MCP["g"].URL != "" {
+		t.Errorf("omp view = %+v, %v", o, ok)
 	}
 }
