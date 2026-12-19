@@ -2,6 +2,7 @@ package dcgen
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -578,5 +579,70 @@ func TestClaudeCodeInstallsThroughNpmOnNode(t *testing.T) {
 	}
 	if !slices.Equal(back, ids) {
 		t.Errorf("ToolsOf = %v, want %v", back, ids)
+	}
+}
+
+func TestGooseAndOmpRender(t *testing.T) {
+	ids, err := Resolve([]string{"goose", "omp"})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	cfg, err := Render("agents", ids, Mount{}, State{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	var doc struct {
+		Features map[string]map[string]any `json:"features"`
+	}
+	if err := json.Unmarshal([]byte(cfg), &doc); err != nil {
+		t.Fatal(err)
+	}
+	goose := doc.Features[ghReleaseFeature]
+	if goose["repo"] != "aaif-goose/goose" || goose["binaryNames"] != "goose" {
+		t.Errorf("goose options = %v", goose)
+	}
+	if got := doc.Features[bunPackageFeature]["package"]; got != "@oh-my-pi/pi-coding-agent" {
+		t.Errorf("omp package = %v", got)
+	}
+	if _, ok := doc.Features[bunFeature]; !ok {
+		t.Errorf("features = %v, want bun pulled in for omp", doc.Features)
+	}
+	back, err := ToolsOf(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(back, []string{"bun", "goose", "omp"}) {
+		t.Errorf("ToolsOf = %v", back)
+	}
+}
+
+// goose publishes several Linux builds per architecture, and gh-release gives
+// up when more than one survives its own filters. Names from goose v1.64.0.
+func TestGooseAssetRegexPicksOneBuildPerArch(t *testing.T) {
+	tool, _ := Lookup("goose")
+	re := regexp.MustCompile(tool.Options["assetRegex"].(string))
+	assets := []string{
+		"goose-aarch64-unknown-linux-gnu-vulkan.tar.bz2",
+		"goose-aarch64-unknown-linux-gnu.tar.bz2",
+		"goose-aarch64-unknown-linux-gnu.tar.gz",
+		"goose-aarch64-unknown-linux-musl.tar.bz2",
+		"goose-aarch64-unknown-linux-musl.tar.gz",
+		"goose-acp-aarch64-unknown-linux-gnu.tar.gz",
+		"goose-acp-x86_64-unknown-linux-gnu.tar.gz",
+		"goose-x86_64-unknown-linux-gnu-vulkan.tar.gz",
+		"goose-x86_64-unknown-linux-gnu.tar.gz",
+		"goose-x86_64-unknown-linux-musl.tar.bz2",
+		"goose-x86_64-unknown-linux-musl.tar.gz",
+	}
+	for _, arch := range []string{"x86_64", "aarch64"} {
+		var hits []string
+		for _, a := range assets {
+			if re.MatchString(a) && strings.Contains(a, arch) {
+				hits = append(hits, a)
+			}
+		}
+		if len(hits) != 1 {
+			t.Errorf("%s: assetRegex matches %v, want exactly one", arch, hits)
+		}
 	}
 }

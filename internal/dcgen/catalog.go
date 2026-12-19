@@ -28,6 +28,13 @@ const (
 	// need it can coexist with opencode, and it takes every such tool in one
 	// entry. It declares no installsAfter, so Render orders it after node.
 	npmPackagesFeature = "ghcr.io/devcontainers-extra/features/npm-packages:1"
+	// ghReleaseFeature installs a binary from a GitHub release. Like npmFeature,
+	// only one tool can use it.
+	ghReleaseFeature = "ghcr.io/devcontainers-extra/features/gh-release:1"
+	bunFeature       = "ghcr.io/devcontainers-extra/features/bun:1"
+	// bunPackageFeature installs one global Bun package. Like npmFeature, only
+	// one tool can use it.
+	bunPackageFeature = "ghcr.io/devcontainers-extra/features/bun-package:1"
 	// nodeFeatureID is the node feature without its tag, the form
 	// overrideFeatureInstallOrder matches on.
 	nodeFeatureID = "ghcr.io/devcontainers/features/node"
@@ -62,6 +69,7 @@ var catalog = []Tool{
 	// The adapter bundles the Claude Agent SDK, so it works without the
 	// claude-code entry. Its package needs node 22 or later, which the node
 	// feature's default (lts) satisfies.
+	{ID: "bun", Summary: "Bun", Feature: bunFeature},
 	{ID: "claude-agent-acp", Summary: "Claude ACP adapter",
 		Npm: "@agentclientprotocol/claude-agent-acp", Requires: []string{"node"}},
 	// Not the vendor feature: without node it installs Node 18, and npm then
@@ -83,6 +91,15 @@ var catalog = []Tool{
 	{ID: "go", Summary: "Go", Official: true,
 		Feature: "ghcr.io/devcontainers/features/go:1",
 		Options: map[string]any{"installGoTools": false}},
+	// Not devcontainers-extra/codename-goose-cli: it passes gh-release no
+	// assetRegex, and goose ships several Linux builds per architecture, so
+	// that install stops at "Too many matches". The musl build is static.
+	{ID: "goose", Summary: "Goose agent", Feature: ghReleaseFeature,
+		Options: map[string]any{
+			"repo":        "aaif-goose/goose",
+			"binaryNames": "goose",
+			"assetRegex":  `^goose-[^-]+-unknown-linux-musl\.tar\.gz$`,
+		}},
 	{ID: "helm", Summary: "Helm", Official: true, Feature: kubeFeature},
 	{ID: "hermes", Summary: "Hermes agent",
 		Feature: "ghcr.io/devcontainer-community/devcontainer-features/hermes-agent.nousresearch.com:1"},
@@ -91,6 +108,10 @@ var catalog = []Tool{
 		Feature: "ghcr.io/devcontainers-extra/features/mise:1"},
 	{ID: "node", Summary: "Node.js", Official: true,
 		Feature: nodeFeatureID + ":2"},
+	// Its package declares engines.bun and no node engine.
+	{ID: "omp", Summary: "Oh My Pi agent", Feature: bunPackageFeature,
+		Options:  map[string]any{"package": "@oh-my-pi/pi-coding-agent"},
+		Requires: []string{"bun"}},
 	// @opencode/cli, not opencode-ai: 1.x embeds a Bun that crashes under
 	// docker exec and kubectl exec, and 2.x is on npm only.
 	{ID: "opencode", Summary: "OpenCode agent", Feature: npmFeature,
