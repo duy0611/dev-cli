@@ -66,10 +66,10 @@ type Tool struct {
 var catalog = []Tool{
 	{ID: "aws", Summary: "AWS CLI", Official: true,
 		Feature: "ghcr.io/devcontainers/features/aws-cli:1"},
+	{ID: "bun", Summary: "Bun", Feature: bunFeature},
 	// The adapter bundles the Claude Agent SDK, so it works without the
 	// claude-code entry. Its package needs node 22 or later, which the node
 	// feature's default (lts) satisfies.
-	{ID: "bun", Summary: "Bun", Feature: bunFeature},
 	{ID: "claude-agent-acp", Summary: "Claude ACP adapter",
 		Npm: "@agentclientprotocol/claude-agent-acp", Requires: []string{"node"}},
 	// Not the vendor feature: without node it installs Node 18, and npm then
