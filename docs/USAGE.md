@@ -616,6 +616,43 @@ outside `dev`; `dev worktree remove` still drops the record. `CONTAINERS` names
 the containers whose folder is the checkout. With no worktrees, `list` prints
 `no worktrees; run: dev worktree create NAME`.
 
+One container can hold several worktrees. Give it each as an extra folder with
+`--folder` (see
+[Work across several repositories at once](#work-across-several-repositories-at-once)),
+or mount the directory that holds them as one folder. Then `--workdir` picks
+the one an agent starts in:
+
+```
+❯ dev container start-agent box --workdir ~/wt/fix-header
+```
+
+PATH is a host directory inside one of the container's folders. dev runs the
+command in the matching directory inside the container. Only the command runs
+there; the setup steps still run in the workspace folder, and without the flag
+the command runs in the workspace folder as it always has.
+
+`--workdir` is refused, exit 2, in these cases, with the message as written:
+
+- `--workdir: resolving PATH: ...` when PATH does not exist, and
+  `--workdir: not a directory: RESOLVED` when it is a file.
+- `--workdir RESOLVED is in none of NAME's folders: FOLDER, ...` when PATH lies
+  in none of the container's folders. The message lists them.
+- `container NAME has no folder; --workdir needs one` for a folderless container.
+
+An isolated copy made before the worktree existed on the host has no such
+directory. The command fails at `cd` with a non-zero exit.
+
+Claude keys history and memory by directory, so each worktree has its own
+sessions. Pass `--continue` after `--` to resume that worktree's sessions, not
+the primary's:
+
+```
+❯ dev container start-agent box --workdir ~/wt/fix-header -- --continue
+```
+
+On the experimental k8s provider the same flag takes a directory inside its one
+folder. The local provider is the stable one.
+
 A container on a worktree needs a local provider. A pod has no host bind
 mounts, so the paths a worktree depends on cannot resolve there.
 
@@ -2068,15 +2105,15 @@ dev container rebuild NAME [--no-cache] [--tools LIST] [--accept-config]
                           [--add-folder PATH]... [--remove-folder PATH]...
                           [--mode guarded|unprotected|isolated]
 dev container logs NAME [-f]
-dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent]
-dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
+dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [--workdir PATH]
+dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [--workdir PATH] -- CMD [ARGS...]
 dev container kube-clear NAME
-dev container start-agent NAME [--agent claude|codex|goose|hermes|omp|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+dev container start-agent NAME [--agent claude|codex|goose|hermes|omp|opencode] [--agent-name NAME] [--workdir PATH] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container start-agent-team NAME --lead claude|opencode [--lead-model MODEL|TIER]
                                 --workers claude|opencode --worker ROLE[=MODEL|TIER]...
                                 [--tier TIER=MODEL]...
                                 [--worker-max-turns N] [--worker-timeout DURATION]
-                                [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+                                [--agent-name NAME] [--workdir PATH] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container acp [NAME] [--workspace W] [--agent claude|codex|goose|hermes|omp|opencode] [--pass-env NAME]...
                        [--integration buzz] [--ssh-agent|--no-ssh-agent] [--trace FILE] [--print-harness]
                        [-- COMMAND [ARGS...]]
@@ -2284,6 +2321,11 @@ it out even if the workspace forwards it. With neither, the workspace decides.
 Giving both is exit 2. See
 [Push to git from inside a container](#push-to-git-from-inside-a-container).
 
+**`--workdir PATH`**, on `shell`, `exec`, `start-agent` and `start-agent-team`,
+runs the command in the container directory that matches the host directory
+PATH, instead of the workspace folder. On `start-agent-team` it is the lead's
+launch. See [Work a branch in its own checkout](#work-a-branch-in-its-own-checkout).
+
 **`start-agent-team`** runs a lead agent with a team of workers; see
 [Run an agent team](#run-an-agent-team-experimental). It is experimental: its
 flags and the team folder may change without a migration. `--lead`, `--workers`
@@ -2302,6 +2344,7 @@ different tools; all workers are the same tool.
 | `--worker-max-turns` | stop a worker after this many turns; default `30` |
 | `--worker-timeout` | stop a worker after this long, as a Go duration; default `30m` |
 | `--agent-name` | the lead's name in Herdr, as on `start-agent` |
+| `--workdir` | the lead starts in the container directory matching this host directory, as on `start-agent` |
 
 A role is not checked against the model, and `dev` does not validate model
 names. Arguments after `--` go to the lead unchanged, so a lead flag such as
