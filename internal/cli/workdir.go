@@ -1,0 +1,50 @@
+package cli
+
+import (
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/duy0611/dev-cli/internal/model"
+	"github.com/duy0611/dev-cli/internal/xpath"
+)
+
+// containerDir maps a host directory to the value for ExecOpts.Dir. It is
+// absolute for the local provider; for k8s it is relative to the workspace
+// folder, which only that provider knows.
+func containerDir(c model.Container, kind model.ProviderKind, hostPath string) (string, error) {
+	if c.SourceKind == model.SourceNone {
+		return "", usageErrorf("container %s has no folder; --workdir needs one", c.Name)
+	}
+	resolved, err := xpath.Resolve(hostPath)
+	if err != nil {
+		return "", usageErrorf("--workdir: %w", err)
+	}
+
+	type entry struct{ extent, container string }
+	container, extent := primaryPath(c)
+	if kind == model.KindK8s {
+		container, extent = "", c.Source
+	}
+	entries := []entry{{extent, container}}
+	for _, f := range c.Folders {
+		entries = append(entries, entry{f.HostPath, f.ContainerPath})
+	}
+
+	for _, e := range entries {
+		rel, err := filepath.Rel(e.extent, resolved)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if kind == model.KindK8s {
+			return filepath.ToSlash(rel), nil
+		}
+		return path.Join(e.container, filepath.ToSlash(rel)), nil
+	}
+
+	hosts := make([]string, len(entries))
+	for i, e := range entries {
+		hosts[i] = e.extent
+	}
+	return "", usageErrorf("--workdir %s is in none of %s's folders: %s", resolved, c.Name, strings.Join(hosts, ", "))
+}
