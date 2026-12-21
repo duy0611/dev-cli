@@ -671,7 +671,19 @@ folder when it creates the container and on every rebuild. Unprotected: git
 works fully.
 
 A worktree made after the container started works with `--workdir` without a
-restart: `dev` trusts it right before the command runs.
+restart: `dev` trusts it right before the command runs. The next
+`dev container start` trusts it too, and works on a running container, and with
+git 2.46 or later in the image it is trusted straight away. Otherwise a plain
+shell or exec into it can fail with git's "dubious ownership" error until one of
+those.
+
+If you added these mounts to your `devcontainer.json` by hand, remove them
+before rebuilding: a differently spelled target, such as `${localEnv:HOME}`,
+collides with `dev`'s own. The first rebuild after removing them reports
+configuration drift; pass `--accept-config` once.
+
+The guarded warning fires for a folder that holds a worktree when you create or
+rebuild the container.
 
 These are not covered, and git fails in them:
 

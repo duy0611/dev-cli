@@ -297,11 +297,10 @@ refer to them by number, so the numbers are stable.
     repository the container holds (the primary, and each extra folder that is a
     repository or a worktree) at its own host path, so a worktree made in that
     folder later resolves with no rebuild. Unprotected binds the folder a second
-    time at its own host path, for the backlink half
-    above. Guarded does not: its common directories are read-only, so nothing
-    inside can prune a registration, and a second writable view of the folder
-    would sit outside the guard's binds, which are aimed at
-    `/workspaces/<basename>/…` only. The mounts join the plan after the folder
+    time at its own host path, for the backlink half above. Guarded does not: its
+    common directories are read-only, so nothing inside can prune a
+    registration, and a second writable view of the folder would sit outside
+    the guard's binds, which are aimed at `/workspaces/<basename>/…` only. The mounts join the plan after the folder
     mounts, so both routes carry them.
 
     Every plan is deduplicated by target before use. Identical entries collapse,
