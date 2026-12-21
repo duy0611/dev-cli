@@ -162,9 +162,10 @@ warn once, naming the folder, in the same words as the existing worktree
 warning. The same warning covers the related gap the guard's tree search does
 not reach: a relative `core.hooksPath` in the shared repository config
 resolves, in host git, against each worktree's checkout, which the container
-can write, so host git would run hooks the container put there. Neither gap is new — both exist for such a folder
-today — and the mounts added here make nothing more writable. (My call: warn,
-not scan; a scan at config build could never cover a worktree made later.)
+can write, so host git would run hooks the container put there. Neither gap is
+new — both exist for such a folder today — and the mounts added here make
+nothing more writable. (My call: warn, not scan; a scan at config build could
+never cover a worktree made later.)
 
 ### Unchanged
 
