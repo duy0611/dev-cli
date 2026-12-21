@@ -618,9 +618,8 @@ the containers whose folder is the checkout. With no worktrees, `list` prints
 
 One container can hold several worktrees. Give it each as an extra folder with
 `--folder` (see
-[Work across several repositories at once](#work-across-several-repositories-at-once)),
-or mount the directory that holds them as one folder. Then `--workdir` picks
-the one an agent starts in:
+[Work across several repositories at once](#work-across-several-repositories-at-once)).
+Then `--workdir` picks the one an agent starts in:
 
 ```
 ❯ dev container start-agent box --workdir ~/wt/fix-header
@@ -650,8 +649,20 @@ the primary's:
 ❯ dev container start-agent box --workdir ~/wt/fix-header -- --continue
 ```
 
-On the experimental k8s provider the same flag takes a directory inside its one
-folder. The local provider is the stable one.
+Git works in each worktree, but what it can do depends on the container's mode.
+Guarded: `git status`, `diff` and `log` work, and `git commit` fails because the
+repository's git directory is read-only; commit from the host. Unprotected: git
+works fully. Isolated: each folder is a copy; bring the work home with
+`dev container fetch`.
+
+A guarded or unprotected container holds at most one worktree of a given
+repository, counting the primary. A second one mounts that repository's shared
+git directory twice, and the engine refuses it. Isolated has no such limit.
+
+Do not mount the directory that holds your worktrees as one folder. Files can be
+edited there, but git fails in those worktrees, since their `.git` file names
+the repository by a host path that is not mounted, and in guarded mode dev does
+not warn you that their `.git` files are writable.
 
 A container on a worktree needs a local provider. A pod has no host bind
 mounts, so the paths a worktree depends on cannot resolve there.
@@ -2324,7 +2335,10 @@ Giving both is exit 2. See
 **`--workdir PATH`**, on `shell`, `exec`, `start-agent` and `start-agent-team`,
 runs the command in the container directory that matches the host directory
 PATH, instead of the workspace folder. On `start-agent-team` it is the lead's
-launch. See [Work a branch in its own checkout](#work-a-branch-in-its-own-checkout).
+launch, and its workers run in the lead's directory. On the experimental k8s
+provider the same flag takes a directory inside its one folder; the local
+provider is the stable one. See
+[Work a branch in its own checkout](#work-a-branch-in-its-own-checkout).
 
 **`start-agent-team`** runs a lead agent with a team of workers; see
 [Run an agent team](#run-an-agent-team-experimental). It is experimental: its

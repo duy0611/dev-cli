@@ -6,10 +6,10 @@ Status: accepted
 
 `start-agent`, `shell` and `exec` always run in the container's workspace
 folder, the primary. One container can hold several worktrees — as extra
-`--folder`s, or as a directory of worktrees mounted once as one folder — and an
-agent per worktree is the point of that setup: one container per worktree pays
-a cold start for each. Today every agent starts in the primary, and the operator
-has to tell it to `cd`, which not every agent honours and `exec` cannot.
+`--folder`s — and an agent per worktree is the point of that setup: one
+container per worktree pays a cold start for each. Today every agent starts in
+the primary, and the operator has to tell it to `cd`, which not every agent
+honours and `exec` cannot.
 
 ## Goal
 
@@ -50,8 +50,11 @@ directory on the host. It is matched against the container's folders by longest
 prefix: the primary's extent and container path from `primaryPath`, and each
 extra folder's `HostPath` → `ContainerPath`. The in-container directory is the
 matched container path joined with the remainder. This covers a worktree at its
-own path, a folder at `/workspaces/<basename>`, a worktree directory mounted as
-one folder, and an isolated container's volumes.
+own path, a folder at `/workspaces/<basename>`, and an isolated container's
+volumes. Mounting a parent of worktrees as one folder translates correctly but
+is not a working setup: git fails in those worktrees, and guarded mode does not
+guard their `.git` files. Several worktrees of one repository in one guarded or
+unprotected container are a known limit, fixed separately.
 
 **Refusals, exit 2 (invariant 7):** PATH not an existing directory; PATH inside
 no folder of the container, naming the folders; a folderless container.
