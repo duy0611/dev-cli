@@ -240,3 +240,86 @@ func storedPath(arg string) string {
 	}
 	return arg
 }
+
+// nonRepoFolders are c's extra folders that are neither a worktree nor a
+// repository root: the ones that may merely hold worktrees.
+func nonRepoFolders(c model.Container) []model.Folder {
+	var out []model.Folder
+	for _, f := range c.Folders {
+		if f.WorktreeRepo != "" {
+			continue
+		}
+		if _, ok := gitguard.RootLayout(f.HostPath, f.ContainerPath); ok {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// repoCommonDirs are the common directories of c's primary and of each extra
+// folder that is a worktree or a repository root, sorted and unique.
+func repoCommonDirs(ctx context.Context, c model.Container) ([]string, error) {
+	var dirs []string
+	add := func(dir string) error {
+		common, err := gitwt.CommonDir(ctx, dir)
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, common)
+		return nil
+	}
+	if c.WorktreeRepo != "" {
+		dirs = append(dirs, c.WorktreeRepo)
+	} else if _, ok := gitguard.LayoutOf(c.Source); ok {
+		if err := add(c.Source); err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range c.Folders {
+		if f.WorktreeRepo != "" {
+			dirs = append(dirs, f.WorktreeRepo)
+		} else if _, ok := gitguard.RootLayout(f.HostPath, f.ContainerPath); ok {
+			if err := add(f.HostPath); err != nil {
+				return nil, err
+			}
+		}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs), nil
+}
+
+// worktreeFolderMounts make git work in worktrees that live inside a plain
+// folder: such a worktree's .git file names its repository's common directory
+// by host path, and nothing else brings that directory in. Unprotected
+// containers also bind the plain folders at their host paths, so the .git
+// files' own paths resolve.
+func worktreeFolderMounts(ctx context.Context, c model.Container) (mounts, targets []string, err error) {
+	if c.SourceKind != model.SourceFolder || (c.Mode != model.ModeGuarded && c.Mode != model.ModeUnprotected) {
+		return nil, nil, nil
+	}
+	plain := nonRepoFolders(c)
+	if len(plain) == 0 {
+		return nil, nil, nil
+	}
+	dirs, err := repoCommonDirs(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, d := range dirs {
+		if c.Mode == model.ModeGuarded {
+			mounts = append(mounts, gitguard.ReadOnlyWorktreeMounts(d)...)
+		} else {
+			mounts = append(mounts, fmt.Sprintf("source=%s,target=%s,type=bind", d, d))
+		}
+	}
+	if c.Mode == model.ModeUnprotected {
+		for _, f := range plain {
+			mounts = append(mounts, fmt.Sprintf("source=%s,target=%s,type=bind", f.HostPath, f.HostPath))
+		}
+	}
+	for _, m := range mounts {
+		targets = append(targets, mountTarget(m))
+	}
+	return mounts, targets, nil
+}

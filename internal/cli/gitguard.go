@@ -100,6 +100,12 @@ func (a *app) planGitGuard(ctx context.Context, c model.Container, worktreeRepo 
 	folderEntries, folderTargets := folderMounts(c)
 	plan.mounts = append(plan.mounts, folderEntries...)
 	plan.folderTargets = folderTargets
+	wtEntries, wtTargets, err := worktreeFolderMounts(ctx, c)
+	if err != nil {
+		return gitGuardPlan{}, &overlayError{err}
+	}
+	plan.mounts = append(plan.mounts, wtEntries...)
+	plan.folderTargets = append(plan.folderTargets, wtTargets...)
 	// An unusable file is held in plan.buzzErr and left unmounted: it only
 	// matters to the commands that create the container.
 	buzz, err := a.buzzMount(ctx, c, overrides)
