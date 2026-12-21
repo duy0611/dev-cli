@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -130,6 +131,15 @@ func (p *Provider) Exec(ctx context.Context, c model.Container, command []string
 		return err
 	}
 
+	workdir := dev.WorkspaceFolder
+	switch {
+	case opts.Dir == "":
+	case path.IsAbs(opts.Dir):
+		workdir = opts.Dir
+	default:
+		workdir = path.Join(dev.WorkspaceFolder, opts.Dir)
+	}
+
 	execArgs := func(inner []string, interactive, tty bool) []string {
 		args := []string{"exec"}
 		if tty {
@@ -138,7 +148,7 @@ func (p *Provider) Exec(ctx context.Context, c model.Container, command []string
 			args = append(args, "-i")
 		}
 		args = append(args, "deployment/"+objectName(c), "--")
-		return append(args, asRemoteUser(dev.RemoteUser, dev.HomeDir(), dev.WorkspaceFolder, inner)...)
+		return append(args, asRemoteUser(dev.RemoteUser, dev.HomeDir(), workdir, inner)...)
 	}
 
 	command, err = envfile.Pass(opts.Env, command, func(argv []string, stdin io.Reader) error {

@@ -20,6 +20,9 @@ type EnvVar struct {
 
 // ExecOpts carries the stream wiring for a command run inside a container.
 type ExecOpts struct {
+	// Dir is the in-container directory to run in: absolute, or relative to the
+	// workspace folder. Empty means the workspace folder.
+	Dir    string
 	Env    []EnvVar
 	TTY    bool
 	Stdin  io.Reader
