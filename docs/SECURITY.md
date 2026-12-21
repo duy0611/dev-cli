@@ -179,7 +179,12 @@ outside `.git` that tell git where the repository is:
   git follows it the next time you use git in that submodule. `dev` warns when a
   folder has submodules, naming the folder.
 - **Worktrees.** A `git worktree` checkout has the same kind of `.git` file.
-  `dev` warns when a folder is one, naming it.
+  `dev` warns when a folder is one, naming it. A folder that holds worktrees
+  but is not a repository itself is the same gap, and `dev` warns about it when
+  you create the container and on every rebuild. The same warning covers one
+  more case: the shared repository config can name a `core.hooksPath` or an
+  `include.path` by a relative path, which your git resolves against the
+  worktree checkout, and the container can write that checkout.
 - **New repositories.** The agent can create a repository anywhere in any of
   its folders, and an editor that finds it may run git there.
 - **Projects that move the workspace.** A `devcontainer.json` that sets its own

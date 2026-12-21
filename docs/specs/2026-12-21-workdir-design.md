@@ -51,10 +51,10 @@ prefix: the primary's extent and container path from `primaryPath`, and each
 extra folder's `HostPath` → `ContainerPath`. The in-container directory is the
 matched container path joined with the remainder. This covers a worktree at its
 own path, a folder at `/workspaces/<basename>`, and an isolated container's
-volumes. Mounting a parent of worktrees as one folder translates correctly but
-is not a working setup: git fails in those worktrees, and guarded mode does not
-guard their `.git` files. Several worktrees of one repository in one guarded or
-unprotected container are a known limit, fixed separately.
+volumes. Mounting a parent of worktrees as one folder translates correctly.
+For git to work in those worktrees, and for several worktrees of one repository
+to share a guarded or unprotected container, see
+[2026-12-21-worktree-folders-design.md](2026-12-21-worktree-folders-design.md).
 
 **Refusals, exit 2 (invariant 7):** PATH not an existing directory; PATH inside
 no folder of the container, naming the folders; a folderless container.

@@ -655,14 +655,31 @@ repository's git directory is read-only; commit from the host. Unprotected: git
 works fully. Isolated: each folder is a copy; bring the work home with
 `dev container fetch`.
 
-A guarded or unprotected container holds at most one worktree of a given
-repository, counting the primary. A second one mounts that repository's shared
-git directory twice, and the engine refuses it. Isolated has no such limit.
+A plain folder that holds worktrees, and is not a repository itself, can be
+given as an extra folder once, however many worktrees it holds. In a guarded or
+unprotected container on the local provider with such a folder, `dev` mounts the
+common git directory of each of the container's repositories at its host path,
+so a worktree of one of those repositories made in that folder later works with
+git inside, with no rebuild per worktree. A container that already exists needs
+one `dev container rebuild` to get these mounts.
 
-Do not mount the directory that holds your worktrees as one folder. Files can be
-edited there, but git fails in those worktrees, since their `.git` file names
-the repository by a host path that is not mounted, and in guarded mode dev does
-not warn you that their `.git` files are writable.
+Several worktrees of one repository fit in one container, as folders or inside
+such a folder. Git in them depends on the mode. Guarded: `git status`, `diff`
+and `log` work, and `git commit` fails because the common directory is
+read-only; commit from the host. In guarded mode `dev` also warns about the
+folder when it creates the container and on every rebuild. Unprotected: git
+works fully.
+
+A worktree made after the container started works with `--workdir` without a
+restart: `dev` trusts it right before the command runs.
+
+These are not covered, and git fails in them:
+
+- worktrees of a repository the container does not hold;
+- worktrees nested inside a repository folder, such as `stack/.worktrees/x`;
+- a primary folder that holds worktrees; give that directory as an extra folder
+  instead;
+- isolated mode, whose folders are copies.
 
 A container on a worktree needs a local provider. A pod has no host bind
 mounts, so the paths a worktree depends on cannot resolve there.

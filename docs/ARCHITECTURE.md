@@ -290,6 +290,26 @@ refer to them by number, so the numbers are stable.
     directory, read from git at create and stored on its `container_folders`
     row, is mounted read-only at its own path.
 
+    A plain folder that holds worktrees is the other case. It is an ordinary
+    extra folder at `/workspaces/<basename>`, and `placeFolder` gives it no
+    host-path mount because it is not itself a worktree. When a guarded or
+    unprotected container has one, dev also mounts the common directory of each
+    repository the container holds (the primary, and each extra folder that is a
+    repository or a worktree) at its own host path, so a worktree made in that
+    folder later resolves with no rebuild. Unprotected binds the folder a second
+    time at its own host path, for the backlink half
+    above. Guarded does not: its common directories are read-only, so nothing
+    inside can prune a registration, and a second writable view of the folder
+    would sit outside the guard's binds, which are aimed at
+    `/workspaces/<basename>/…` only. The mounts join the plan after the folder
+    mounts, so both routes carry them.
+
+    Every plan is deduplicated by target before use. Identical entries collapse,
+    which is what lets several worktrees of one repository share a single
+    common-directory mount. Two different entries at one target are a `dev` bug,
+    not an operator error, and fail with exit 1 naming the target. Order is
+    kept, so a parent still precedes a mount inside it.
+
     k8s refuses a container on a worktree outright: a pod has no host bind
     mounts, and a streamed copy of the object store would drift from the host
     with nothing to push it back.
