@@ -39,6 +39,7 @@ type teamOpts struct {
 	maxTurns    int
 	timeout     time.Duration
 	agentName   string
+	workdir     string
 }
 
 func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
@@ -78,6 +79,7 @@ func newContainerStartAgentTeamCmd(a *app) *cobra.Command {
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &o.workdir)
 	cmd.Flags().StringVar(&o.lead, "lead", "",
 		"which tool leads the team (claude, opencode)")
 	cmd.Flags().StringVar(&o.leadModel, "lead-model", "",
@@ -117,6 +119,10 @@ func runContainerStartAgentTeam(ctx context.Context, a *app, workspace, name str
 	}
 	defer t.release()
 	if err := t.requireOverride(a); err != nil {
+		return err
+	}
+	dir, err := a.workdirFor(t, o.workdir)
+	if err != nil {
 		return err
 	}
 
@@ -228,6 +234,7 @@ func runContainerStartAgentTeam(ctx context.Context, a *app, workspace, name str
 		a.printf("%s\n", p)
 	}
 	return a.launchAgent(ctx, t, lead, argv, launchOpts{
+		dir:         dir,
 		herdrName:   herdrName,
 		kube:        kube,
 		sshOverride: sshOverride,

@@ -167,12 +167,12 @@ func TestCustomWorkspaceMountFallsBackToFingerprinting(t *testing.T) {
 	}
 
 	err := runContainerExec(t.Context(), a, "", "api",
-		[]string{"sh", "-c", "true"}, kubeFlags{}, nil)
+		[]string{"sh", "-c", "true"}, kubeFlags{}, nil, "")
 	if err != nil {
 		t.Fatalf("a clean exec was reported: %v", err)
 	}
 	stubTamperingExec(t, filepath.Join(root, ".git", "config"))
-	err = runContainerExec(t.Context(), a, "", "api", []string{"tamper"}, kubeFlags{}, nil)
+	err = runContainerExec(t.Context(), a, "", "api", []string{"tamper"}, kubeFlags{}, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "config") {
 		t.Fatalf("tampering not reported: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestPlantedCommondirRefusesTheNextCommand(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(root, ".git", "commondir"), "/elsewhere\n")
 
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "commondir") {
 		t.Fatalf("exec ran with a planted commondir: %v", err)
 	}
@@ -366,19 +366,19 @@ func TestContainerPredatingTheHooksPathIsRefused(t *testing.T) {
 	}
 	ws := "/workspaces/" + filepath.Base(root)
 	stubEngineWithMounts(t, `[{"Destination":"`+ws+`","RW":true}]`)
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, ""); err != nil {
 		t.Fatalf("exec before the setting: %v", err)
 	}
 
 	writeFile(t, filepath.Join(root, ".githooks", "commit-msg"), "#!/bin/sh\n")
 	gitIn(t, root, "config", "core.hooksPath", ".githooks")
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "rebuild") || !strings.Contains(err.Error(), ws+"/.githooks") {
 		t.Fatalf("exec = %v", err)
 	}
 
 	stubEngineWithMounts(t, `[{"Destination":"`+ws+`","RW":true},{"Destination":"`+ws+`/.githooks","RW":false}]`)
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, ""); err != nil {
 		t.Fatalf("exec with the mount: %v", err)
 	}
 }
@@ -398,7 +398,7 @@ func TestCustomWorkspaceMountFingerprintsTheTreeHooks(t *testing.T) {
 	}
 
 	stubTamperingExec(t, hook)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"tamper"}, kubeFlags{}, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"tamper"}, kubeFlags{}, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "commit-msg") {
 		t.Fatalf("tampering not reported: %v", err)
 	}

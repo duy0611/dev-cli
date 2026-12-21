@@ -1490,6 +1490,7 @@ func newContainerShellCmd(a *app) *cobra.Command {
 		workspace string
 		kube      kubeFlags
 		sshAgent  sshAgentFlags
+		workdir   string
 	)
 
 	cmd := &cobra.Command{
@@ -1501,23 +1502,28 @@ func newContainerShellCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerShell(cmd.Context(), a, workspace, args[0], kube, sshOverride)
+			return runContainerShell(cmd.Context(), a, workspace, args[0], kube, sshOverride, workdir)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &workdir)
 	addContainerArg(cmd)
 	return cmd
 }
 
-func runContainerShell(ctx context.Context, a *app, workspace, name string, kube kubeFlags, sshOverride *bool) error {
+func runContainerShell(ctx context.Context, a *app, workspace, name string, kube kubeFlags, sshOverride *bool, workdir string) error {
 	t, err := a.resolve(ctx, workspace, name)
 	if err != nil {
 		return err
 	}
 	defer t.release()
 	if err := t.requireOverride(a); err != nil {
+		return err
+	}
+	dir, err := a.workdirFor(t, workdir)
+	if err != nil {
 		return err
 	}
 	if err := a.requireRunning(ctx, t); err != nil {
@@ -1545,6 +1551,7 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 	started := time.Now()
 	err = a.guardedRun(ctx, t, func() error {
 		return t.provider.Exec(ctx, t.container, []string{shell}, provider.ExecOpts{
+			Dir:    dir,
 			Env:    environ,
 			TTY:    true,
 			Stdin:  os.Stdin,
@@ -1552,12 +1559,16 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 			Stderr: os.Stderr,
 		})
 	})
-	a.recordRun("shell", t, started, map[string]any{
+	fields := map[string]any{
 		"argv":         []string{shell},
 		"ssh_agent":    agentForwarded(t, sshOverride),
 		"kube_token":   access.tokenUsed(),
 		"kube_context": access.contextUsed(),
-	}, err)
+	}
+	if dir != "" {
+		fields["workdir"] = dir
+	}
+	a.recordRun("shell", t, started, fields, err)
 	return err
 }
 
@@ -1586,6 +1597,7 @@ func newContainerExecCmd(a *app) *cobra.Command {
 		workspace string
 		kube      kubeFlags
 		sshAgent  sshAgentFlags
+		workdir   string
 	)
 
 	cmd := &cobra.Command{
@@ -1603,18 +1615,19 @@ func newContainerExecCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kube, sshOverride)
+			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kube, sshOverride, workdir)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &workdir)
 	addContainerArg(cmd)
 	return cmd
 }
 
 func runContainerExec(ctx context.Context, a *app, workspace, name string, command []string,
-	kube kubeFlags, sshOverride *bool) error {
+	kube kubeFlags, sshOverride *bool, workdir string) error {
 	if len(command) == 0 {
 		return usageErrorf("no command given; use: dev container exec %s -- CMD [ARGS...]", name)
 	}
@@ -1625,6 +1638,10 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	}
 	defer t.release()
 	if err := t.requireOverride(a); err != nil {
+		return err
+	}
+	dir, err := a.workdirFor(t, workdir)
+	if err != nil {
 		return err
 	}
 	if err := a.requireRunning(ctx, t); err != nil {
@@ -1651,6 +1668,7 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	started := time.Now()
 	err = a.guardedRun(ctx, t, func() error {
 		return t.provider.Exec(ctx, t.container, command, provider.ExecOpts{
+			Dir:    dir,
 			Env:    environ,
 			Stdin:  os.Stdin,
 			Stdout: os.Stdout,
@@ -1658,11 +1676,15 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 		})
 	})
 	// argv only: environ holds resolved settings and must not reach the log.
-	a.recordRun("exec", t, started, map[string]any{
+	fields := map[string]any{
 		"argv":         command,
 		"ssh_agent":    agentForwarded(t, sshOverride),
 		"kube_token":   access.tokenUsed(),
 		"kube_context": access.contextUsed(),
-	}, err)
+	}
+	if dir != "" {
+		fields["workdir"] = dir
+	}
+	a.recordRun("exec", t, started, fields, err)
 	return err
 }

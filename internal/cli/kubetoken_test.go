@@ -154,11 +154,12 @@ type recordedExec struct {
 	cmd   []string
 	env   []provider.EnvVar
 	stdin string
+	dir   string
 }
 
 // record is safe for the concurrent execs a follow makes.
 func (p *recordingProvider) record(cmd []string, opts provider.ExecOpts) {
-	r := recordedExec{cmd: cmd, env: opts.Env}
+	r := recordedExec{cmd: cmd, env: opts.Env, dir: opts.Dir}
 	if opts.Stdin != nil {
 		b, _ := io.ReadAll(opts.Stdin)
 		r.stdin = string(b)
@@ -370,7 +371,7 @@ func envHas(env []provider.EnvVar, key string) bool {
 
 func TestExecWithoutKubeToken(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range fake.execs {
@@ -383,7 +384,7 @@ func TestExecWithoutKubeToken(t *testing.T) {
 func TestExecKubeTokenStoppedRefusesFirst(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil, "")
 	if exitCodeOf(err) != exitNotFound {
 		t.Errorf("err = %v (exit %d), want the not-running refusal", err, exitCodeOf(err))
 	}
@@ -392,7 +393,7 @@ func TestExecKubeTokenStoppedRefusesFirst(t *testing.T) {
 func TestExecKubeTokenNoTerminal(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{token: true}, nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -404,7 +405,7 @@ func TestExecKubeTokenNoTerminal(t *testing.T) {
 func TestStartAgentAsksBeforeUp(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{token: true}, nil)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{token: true}, nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -453,7 +454,7 @@ func TestExecKubeContextNamed(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
 	var errw bytes.Buffer
 	a.errw = &errw
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu"), nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu"), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	var wrote, ran bool
@@ -488,7 +489,7 @@ func TestKubeBothFlags(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
 	f := named("prod-eu")
 	f.token = true
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, f, nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, f, nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -500,7 +501,7 @@ func TestKubeBothFlags(t *testing.T) {
 func TestKubeContextBareNoTerminal(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext), nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext), nil, "")
 	if exitCodeOf(err) != exitUsage || !strings.Contains(err.Error(), "--kube-context=NAME") {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -534,7 +535,7 @@ func TestKubeContextFlagParsing(t *testing.T) {
 
 func TestKubeContextEmpty(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(""), nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(""), nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -543,7 +544,7 @@ func TestKubeContextEmpty(t *testing.T) {
 func TestStartAgentKubeContextAsksBeforeUp(t *testing.T) {
 	noTerminal(t)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named(askKubeContext), nil)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named(askKubeContext), nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -598,7 +599,7 @@ func TestStartAgentKubeContextNamedFailsBeforeUp(t *testing.T) {
 	t.Setenv("PATH", dir)
 	stubBin(t, dir, "kubectl", `echo 'error: context "prdo-eu" does not exist' >&2; exit 1`)
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named("prdo-eu"), nil)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, named("prdo-eu"), nil, "")
 	if err == nil || !strings.Contains(err.Error(), "prdo-eu") {
 		t.Errorf("err = %v; want the context named", err)
 	}
@@ -658,7 +659,7 @@ esac`)
 	var errw bytes.Buffer
 	a.errw = &errw
 	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"},
-		named("prod-eu", "staging", "prod-eu"), nil); err != nil {
+		named("prod-eu", "staging", "prod-eu"), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	var writes []string
@@ -685,7 +686,7 @@ esac`)
 
 func TestKubeContextBareWithNames(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext, "prod-eu"), nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named(askKubeContext, "prod-eu"), nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}
@@ -696,7 +697,7 @@ func TestKubeContextBareWithNames(t *testing.T) {
 
 func TestKubeContextEmptyInList(t *testing.T) {
 	a := seedFake(t, model.StatusRunning)
-	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu", ""), nil)
+	err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, named("prod-eu", ""), nil, "")
 	if exitCodeOf(err) != exitUsage {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}

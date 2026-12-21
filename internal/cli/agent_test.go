@@ -12,7 +12,7 @@ import (
 
 func TestStartAgentRefusesAnAgentNameHerdrWouldNot(t *testing.T) {
 	a := seedFake(t, model.StatusStopped)
-	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "Not.Valid", nil, kubeFlags{}, nil)
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "Not.Valid", nil, kubeFlags{}, nil, "")
 	if err == nil || exitCodeOf(err) != exitUsage || !strings.Contains(err.Error(), "--agent-name") {
 		t.Errorf("err = %v (exit %d)", err, exitCodeOf(err))
 	}

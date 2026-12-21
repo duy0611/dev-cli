@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,5 +172,109 @@ func TestContainerDirRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// seedFakeWorkdir is seedFake with a directory under the container's folder,
+// returning the app, its host path and the in-container path it maps to.
+func seedFakeWorkdir(t *testing.T, status model.Status) (a *app, host, inside string) {
+	t.Helper()
+	a = seedFake(t, status)
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.GetContainer("ws", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host = mkdirs(t, c.Source, "wt", "fix")
+	return a, host, "/workspaces/" + filepath.Base(c.Source) + "/wt/fix"
+}
+
+func TestStartAgentWorkdirReachesOnlyTheAgentExec(t *testing.T) {
+	a, host, inside := seedFakeWorkdir(t, model.StatusStopped)
+
+	if err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{}, nil, host); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(fake.execs) < 2 {
+		t.Fatalf("ran %d execs, want a presence check and the agent", len(fake.execs))
+	}
+	last := len(fake.execs) - 1
+	if fake.execs[last].dir != inside {
+		t.Errorf("agent dir = %q, want %q", fake.execs[last].dir, inside)
+	}
+	for _, e := range fake.execs[:last] {
+		if e.dir != "" {
+			t.Errorf("exec %v ran in %q, want the workspace folder", e.cmd, e.dir)
+		}
+	}
+}
+
+func TestStartAgentTeamWorkdir(t *testing.T) {
+	a := seedFakeTeam(t)
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.GetContainer("ws", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := validTeamOpts()
+	o.workdir = mkdirs(t, c.Source, "wt", "fix")
+	inside := "/workspaces/" + filepath.Base(c.Source) + "/wt/fix"
+
+	if err := runContainerStartAgentTeam(t.Context(), a, "", "api", o, nil, kubeFlags{}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	last := len(fake.execs) - 1
+	if fake.execs[last].dir != inside {
+		t.Errorf("lead dir = %q, want %q", fake.execs[last].dir, inside)
+	}
+	for _, e := range fake.execs[:last] {
+		if e.dir != "" {
+			t.Errorf("exec %v ran in %q, want the workspace folder", e.cmd, e.dir)
+		}
+	}
+}
+
+func TestShellAndExecWorkdir(t *testing.T) {
+	a, host, inside := seedFakeWorkdir(t, model.StatusRunning)
+	fake.outputs = map[string]string{"sh -c command -v zsh || command -v bash || command -v sh": "/bin/sh\n"}
+
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"pwd"}, kubeFlags{}, nil, host); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(fake.execs, func(e recordedExec) bool { return slices.Equal(e.cmd, []string{"pwd"}) })
+	if i < 0 || fake.execs[i].dir != inside {
+		t.Errorf("exec: %+v, want dir %q", fake.execs, inside)
+	}
+
+	if err := runContainerShell(t.Context(), a, "", "api", kubeFlags{}, nil, host); err != nil {
+		t.Fatal(err)
+	}
+	last := fake.execs[len(fake.execs)-1]
+	if last.dir != inside {
+		t.Errorf("shell dir = %q, want %q (cmd %v)", last.dir, inside, last.cmd)
+	}
+}
+
+func TestWorkdirRefusedBeforeAnythingRuns(t *testing.T) {
+	a := seedFake(t, model.StatusStopped)
+	outside := t.TempDir()
+
+	err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{}, nil, outside)
+	if exitCodeOf(err) != exitUsage {
+		t.Fatalf("err = %v (exit %d), want a usage error", err, exitCodeOf(err))
+	}
+	if slices.Contains(fake.log, "up") {
+		t.Errorf("started the container before refusing: %v", fake.log)
+	}
+	if len(fake.execs) != 0 {
+		t.Errorf("ran %d execs after refusing", len(fake.execs))
 	}
 }

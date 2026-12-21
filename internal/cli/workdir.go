@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/xpath"
 )
@@ -47,4 +49,22 @@ func containerDir(c model.Container, kind model.ProviderKind, hostPath string) (
 		hosts[i] = e.extent
 	}
 	return "", usageErrorf("--workdir %s is in none of %s's folders: %s", resolved, c.Name, strings.Join(hosts, ", "))
+}
+
+func addWorkdirFlag(cmd *cobra.Command, dir *string) {
+	cmd.Flags().StringVar(dir, "workdir", "",
+		"run in this host directory's place in the container (default: the workspace folder)")
+	_ = cmd.RegisterFlagCompletionFunc("workdir", completeDirectories)
+}
+
+// workdirFor is the Dir of the command's own exec, "" without the flag.
+func (a *app) workdirFor(t *target, flag string) (string, error) {
+	if flag == "" {
+		return "", nil
+	}
+	kind, err := a.providerKind(t.workspace.Name)
+	if err != nil {
+		return "", err
+	}
+	return containerDir(t.container, kind, flag)
 }
