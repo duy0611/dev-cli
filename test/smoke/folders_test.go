@@ -144,9 +144,6 @@ func TestSmokeWorktreeInPlainFolder(t *testing.T) {
 	if err := os.MkdirAll(holder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(filepath.Join(primary, ".devcontainer"), os.DirFS(filepath.Join(fixtureProject(t), ".devcontainer"))); err != nil {
-		t.Fatal(err)
-	}
 
 	const name = "dev-smoke-wt-folder"
 	dev := func(args ...string) string { t.Helper(); return run(t, bin, args...) }
@@ -154,7 +151,7 @@ func TestSmokeWorktreeInPlainFolder(t *testing.T) {
 
 	dev("provider", "configure", providerName, "--kind", "local")
 	dev("workspace", "init", workspaceName, "--provider", providerName)
-	dev("container", "create", name, "--folder", primary, "--folder", holder)
+	dev("container", "create", name, "--folder", primary, "--folder", holder, "--generate", "--tools", "yq")
 
 	wt := filepath.Join(holder, "wt")
 	gitRun(t, primary, "worktree", "add", "-q", "-b", "smoke-wt", wt)
