@@ -1276,6 +1276,9 @@ func newContainerRebuildCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
+			if t.container.Mode == model.ModeGuarded {
+				warnWorktreeFolders(a, t.container.Folders)
+			}
 			if err := t.requireOverride(a); err != nil {
 				return err
 			}

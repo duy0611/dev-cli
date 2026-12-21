@@ -613,11 +613,13 @@ func trustMountedRepository(ctx context.Context, p provider.Provider, c model.Co
 			dirs = append(dirs, f.ContainerPath)
 		}
 	}
-	commons, err := repoCommonDirs(ctx, c)
-	if err != nil {
-		return err
+	if plain := nonRepoFolders(c); len(plain) > 0 {
+		commons, err := repoCommonDirs(ctx, c)
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, commons...)
 	}
-	dirs = append(dirs, commons...)
 	for _, f := range nonRepoFolders(c) {
 		for _, name := range worktreesIn(f.HostPath) {
 			dirs = append(dirs, path.Join(f.ContainerPath, name), filepath.Join(f.HostPath, name))

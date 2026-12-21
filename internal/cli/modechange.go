@@ -102,7 +102,6 @@ func (a *app) retarget(ctx context.Context, t *target, to model.Mode, add, remov
 		}
 	}
 	if c.Mode == model.ModeGuarded {
-		warnWorktreeFolders(a, c.Folders)
 		for _, f := range c.Folders {
 			if changeMode || slices.ContainsFunc(add, func(arg string) bool { return storedPath(arg) == f.HostPath }) {
 				warnGuardGaps(a, f.HostPath, f.WorktreeRepo != "", true)

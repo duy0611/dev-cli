@@ -914,3 +914,39 @@ func TestWarnWorktreeFolders(t *testing.T) {
 		t.Errorf("warned about a repository folder:\n%s", got)
 	}
 }
+
+func TestPlainGuardedRebuildWarnsOnceAboutWorktreeFolders(t *testing.T) {
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	stubCapturingDevcontainer(t)
+	stubEngineWithMounts(t, "")
+	repo := gitRepoWithConfig(t, `{"image":"ubuntu"}`)
+	holder, _ := filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(holder, "wt"))
+	if err := runContainerCreate(t.Context(), a, "", "api", repo,
+		createOpts{extraFolders: []string{holder}}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	stderr := captureStderr(t, func() {
+		if err := runIn(t, a, "container", "rebuild", "api"); err != nil {
+			t.Fatalf("rebuild: %v", err)
+		}
+	})
+	if n := strings.Count(stderr, "holds git worktrees"); n != 1 {
+		t.Errorf("warned %d times, want once:\n%s", n, stderr)
+	}
+}
+
+func TestTrustWithoutPlainFoldersAsksNothingOfGit(t *testing.T) {
+	c, _, _ := worktreeFolderSetup(t, model.ModeGuarded)
+	c.Folders = nil
+	fake = &fakeProvider{status: model.StatusRunning}
+
+	if err := trustMountedRepository(t.Context(), fake, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := trustExecs(); len(got) != 1 {
+		t.Errorf("trusted %v, want only the primary's mount", got)
+	}
+}
