@@ -186,10 +186,10 @@ func TestSmokeTwoWorktreesOfOneRepository(t *testing.T) {
 	dev("workspace", "init", workspaceName, "--provider", providerName)
 	dev("container", "create", name, "--folder", wt1, "--folder", wt2, "--generate", "--tools", "yq")
 
-	for _, wt := range []string{"wt-1", "wt-2"} {
-		out := dev("container", "exec", name, "--workdir", "/workspaces/"+wt, "--", "git", "status")
-		if out == "" {
-			t.Errorf("git status in %s printed nothing", wt)
+	for wt, branch := range map[string]string{wt1: "smoke-1", wt2: "smoke-2"} {
+		out := dev("container", "exec", name, "--workdir", wt, "--", "git", "status")
+		if !strings.Contains(out, branch) {
+			t.Errorf("git status in %s did not name %s:\n%s", wt, branch, out)
 		}
 	}
 }
