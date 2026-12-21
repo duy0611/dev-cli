@@ -613,14 +613,18 @@ func trustMountedRepository(ctx context.Context, p provider.Provider, c model.Co
 			dirs = append(dirs, f.ContainerPath)
 		}
 	}
-	if plain := nonRepoFolders(c); len(plain) > 0 {
+	plain := nonRepoFolders(c)
+	if len(plain) > 0 {
 		commons, err := repoCommonDirs(ctx, c)
 		if err != nil {
 			return err
 		}
 		dirs = append(dirs, commons...)
 	}
-	for _, f := range nonRepoFolders(c) {
+	for _, f := range plain {
+		// A trailing /* is honoured from git 2.46; older git reads it as a
+		// literal that matches nothing.
+		dirs = append(dirs, path.Join(f.ContainerPath, "*"), filepath.Join(f.HostPath, "*"))
 		for _, name := range worktreesIn(f.HostPath) {
 			dirs = append(dirs, path.Join(f.ContainerPath, name), filepath.Join(f.HostPath, name))
 		}

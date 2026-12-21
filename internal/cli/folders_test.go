@@ -882,7 +882,8 @@ func TestTrustCoversWorktreeFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := trustExecs()
-			for _, want := range []string{common, c.Folders[0].ContainerPath + "/wt", filepath.Join(folder, "wt")} {
+			for _, want := range []string{common, c.Folders[0].ContainerPath + "/wt", filepath.Join(folder, "wt"),
+				c.Folders[0].ContainerPath + "/*", folder + "/*"} {
 				if !slices.Contains(got, want) {
 					t.Errorf("trusted %v, lacks %s", got, want)
 				}
@@ -904,7 +905,7 @@ func TestWarnWorktreeFolders(t *testing.T) {
 		return captureStderr(t, func() { warnWorktreeFolders(a, fs) })
 	}
 
-	if got := warn(place(holder)); !strings.Contains(got, "holds git worktrees") || !strings.Contains(got, xpath.Shorten(holder)) {
+	if got := warn(place(holder)); !strings.Contains(got, "holds git worktrees") || !strings.Contains(got, "core.hooksPath") || !strings.Contains(got, xpath.Shorten(holder)) {
 		t.Errorf("no warning naming %s:\n%s", holder, got)
 	}
 	if got := warn(place(empty)); got != "" {

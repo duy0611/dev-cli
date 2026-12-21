@@ -1713,8 +1713,8 @@ func warnWorktreeFolders(a *app, fs []model.Folder) {
 		if len(worktreesIn(f.HostPath)) == 0 {
 			continue
 		}
-		warnf(a, "%s holds git worktrees; guarded mode cannot stop the container repointing their .git files, "+
-			"or the files their repository's config names by relative path, at a config of its own, "+
+		warnf(a, "%s holds git worktrees; guarded mode cannot stop the container repointing their .git files at a config of its own, "+
+			"or writing the hooks a relative core.hooksPath in their repository's config finds inside each worktree, "+
 			"which your git would then run. Use --mode isolated if that matters for these repositories",
 			xpath.Shorten(f.HostPath))
 	}

@@ -182,9 +182,9 @@ outside `.git` that tell git where the repository is:
   `dev` warns when a folder is one, naming it. A folder that holds worktrees
   but is not a repository itself is the same gap, and `dev` warns about it when
   you create the container and on every rebuild. The same warning covers one
-  more case: the shared repository config can name a `core.hooksPath` or an
-  `include.path` by a relative path, which your git resolves against the
-  worktree checkout, and the container can write that checkout.
+  more case: a relative `core.hooksPath` in the shared repository config
+  resolves against each worktree's checkout, which the container can write, so
+  your git would run hooks the container put there.
 - **New repositories.** The agent can create a repository anywhere in any of
   its folders, and an editor that finds it may run git there.
 - **Projects that move the workspace.** A `devcontainer.json` that sets its own

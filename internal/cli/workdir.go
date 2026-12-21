@@ -85,11 +85,8 @@ func trustWorkdir(ctx context.Context, p provider.Provider, c model.Container, k
 		return usageErrorf("--workdir: %w", err)
 	}
 	top, err := gitwt.Toplevel(ctx, resolved)
-	if errors.Is(err, gitwt.ErrNotRepo) || errors.Is(err, gitwt.ErrNoWorkTree) {
+	if errors.Is(err, gitwt.ErrNoWorkTree) {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	// A checkout root above every folder has no place in the container to trust.
 	dir, err := containerDir(c, kind, top)
