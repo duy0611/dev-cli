@@ -87,6 +87,7 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 
 	return a.launchAgent(ctx, t, ag, ag.Command(extra), launchOpts{
 		dir:         dir,
+		workdirHost: workdir,
 		herdrName:   herdrName,
 		kube:        kube,
 		sshOverride: sshOverride,
@@ -98,7 +99,10 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 // launchAgent.
 type launchOpts struct {
 	// dir is the agent's working directory, for its own exec only.
-	dir         string
+	dir string
+	// workdirHost is the --workdir flag's value, whose checkout is trusted
+	// just before the agent starts.
+	workdirHost string
 	herdrName   string
 	kube        kubeFlags
 	sshOverride *bool
@@ -198,6 +202,10 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 		return err
 	}
 	defer herdr.NameAgent(ctx, o.herdrName)()
+
+	if err := a.trustWorkdir(ctx, t, o.workdirHost); err != nil {
+		return err
+	}
 
 	if o.onStart != nil {
 		if err := o.onStart(); err != nil {

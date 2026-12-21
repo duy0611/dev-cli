@@ -278,3 +278,93 @@ func TestWorkdirRefusedBeforeAnythingRuns(t *testing.T) {
 		t.Errorf("ran %d execs after refusing", len(fake.execs))
 	}
 }
+
+// trustExecs are the dirs the recorded execs were asked to trust, in order.
+func trustExecs() []string {
+	var out []string
+	for _, e := range fake.execs {
+		if len(e.cmd) == 5 && e.cmd[0] == "sh" && e.cmd[3] == "trust" {
+			out = append(out, e.cmd[4])
+		}
+	}
+	return out
+}
+
+// seedGuardedWorkdir is seedFake with a guarded container, and a worktree
+// of another repository added at <source>/w after the seeding.
+func seedGuardedWorkdir(t *testing.T, status model.Status) (a *app, source string) {
+	t.Helper()
+	requireGit(t)
+	a = seedFake(t, status)
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.GetContainer("ws", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Source, _ = filepath.EvalSymlinks(c.Source)
+	c.Mode = model.ModeGuarded
+	if err := st.SetContainerMode(c); err != nil {
+		t.Fatal(err)
+	}
+	return a, c.Source
+}
+
+func TestStartAgentWorkdirTrustsTheWorktreeRoot(t *testing.T) {
+	a, source := seedGuardedWorkdir(t, model.StatusRunning)
+	repo := initRepo(t)
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(source, "w"))
+	sub := mkdirs(t, source, "w", "sub")
+	inside := "/workspaces/" + filepath.Base(source) + "/w"
+
+	if err := runContainerStartAgent(t.Context(), a, "", "api", "claude", "", nil, kubeFlags{}, nil, sub); err != nil {
+		t.Fatal(err)
+	}
+
+	last := len(fake.execs) - 1
+	if fake.execs[last].dir != inside+"/sub" {
+		t.Fatalf("last exec = %+v, want the agent in %s/sub", fake.execs[last], inside)
+	}
+	i := slices.IndexFunc(fake.execs, func(e recordedExec) bool {
+		return len(e.cmd) == 5 && e.cmd[3] == "trust" && e.cmd[4] == inside
+	})
+	if i < 0 || i >= last {
+		t.Errorf("trust exec for %s at %d, want one before the agent's at %d: %v", inside, i, last, trustExecs())
+	}
+}
+
+func TestExecWorkdirOutsideARepoTrustsNothing(t *testing.T) {
+	a, source := seedGuardedWorkdir(t, model.StatusRunning)
+	plain := mkdirs(t, source, "plain")
+
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, plain); err != nil {
+		t.Fatal(err)
+	}
+	if got := trustExecs(); len(got) != 0 {
+		t.Errorf("trusted %v for a directory outside any repository", got)
+	}
+}
+
+func TestShellAndExecWorkdirTrustTheWorktreeRoot(t *testing.T) {
+	a, source := seedGuardedWorkdir(t, model.StatusRunning)
+	fake.outputs = map[string]string{"sh -c command -v zsh || command -v bash || command -v sh": "/bin/sh\n"}
+	repo := initRepo(t)
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(source, "w"))
+	inside := "/workspaces/" + filepath.Base(source) + "/w"
+
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, filepath.Join(source, "w")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(trustExecs(), inside) {
+		t.Errorf("exec trusted %v, want %s", trustExecs(), inside)
+	}
+	fake.execs = nil
+	if err := runContainerShell(t.Context(), a, "", "api", kubeFlags{}, nil, filepath.Join(source, "w")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(trustExecs(), inside) {
+		t.Errorf("shell trusted %v, want %s", trustExecs(), inside)
+	}
+}

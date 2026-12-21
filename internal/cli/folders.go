@@ -323,3 +323,20 @@ func worktreeFolderMounts(ctx context.Context, c model.Container) (mounts, targe
 	}
 	return mounts, targets, nil
 }
+
+// worktreesIn lists dir's top-level children whose .git is a regular file,
+// which is what a linked worktree has.
+func worktreesIn(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if info, err := os.Lstat(filepath.Join(dir, e.Name(), ".git")); err == nil && info.Mode().IsRegular() {
+			out = append(out, e.Name())
+		}
+	}
+	slices.Sort(out)
+	return out
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/duy0611/dev-cli/internal/dcconfig"
 	"github.com/duy0611/dev-cli/internal/dcgen"
+	"github.com/duy0611/dev-cli/internal/gitguard"
 	"github.com/duy0611/dev-cli/internal/gitwt"
 	"github.com/duy0611/dev-cli/internal/guard"
 	"github.com/duy0611/dev-cli/internal/model"
@@ -372,6 +373,7 @@ func runContainerCreate(ctx context.Context, a *app, workspace, name, folder str
 		for _, f := range extras {
 			warnGuardGaps(a, f.HostPath, f.WorktreeRepo != "", true)
 		}
+		warnWorktreeFolders(a, extras)
 	}
 
 	// Advisory and not stored: the compose file can be added or removed later.
@@ -1529,6 +1531,9 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 	if err := a.requireRunning(ctx, t); err != nil {
 		return err
 	}
+	if err := a.trustWorkdir(ctx, t, workdir); err != nil {
+		return err
+	}
 	environ, err := a.containerEnv(ctx, t.container)
 	if err != nil {
 		return err
@@ -1647,6 +1652,9 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	if err := a.requireRunning(ctx, t); err != nil {
 		return err
 	}
+	if err := a.trustWorkdir(ctx, t, workdir); err != nil {
+		return err
+	}
 	environ, err := a.containerEnv(ctx, t.container)
 	if err != nil {
 		return err
@@ -1687,4 +1695,24 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	}
 	a.recordRun("exec", t, started, fields, err)
 	return err
+}
+
+// warnWorktreeFolders warns about each plain folder that holds git worktrees:
+// the guard covers the repository, not the .git files of its worktrees.
+func warnWorktreeFolders(a *app, fs []model.Folder) {
+	for _, f := range fs {
+		if f.WorktreeRepo != "" {
+			continue
+		}
+		if _, ok := gitguard.RootLayout(f.HostPath, f.ContainerPath); ok {
+			continue
+		}
+		if len(worktreesIn(f.HostPath)) == 0 {
+			continue
+		}
+		warnf(a, "%s holds git worktrees; guarded mode cannot stop the container repointing their .git files, "+
+			"or the files their repository's config names by relative path, at a config of its own, "+
+			"which your git would then run. Use --mode isolated if that matters for these repositories",
+			xpath.Shorten(f.HostPath))
+	}
 }

@@ -235,6 +235,7 @@ func runContainerStartAgentTeam(ctx context.Context, a *app, workspace, name str
 	}
 	return a.launchAgent(ctx, t, lead, argv, launchOpts{
 		dir:         dir,
+		workdirHost: o.workdir,
 		herdrName:   herdrName,
 		kube:        kube,
 		sshOverride: sshOverride,

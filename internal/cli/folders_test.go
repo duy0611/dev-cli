@@ -11,6 +11,7 @@ import (
 	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/provider/k8s"
 	"github.com/duy0611/dev-cli/internal/provider/local"
+	"github.com/duy0611/dev-cli/internal/xpath"
 )
 
 // twoRepos makes workspace/something/repo-1 and repo-2, each a repository,
@@ -868,5 +869,48 @@ func TestWorktreeFolderIsolatedUnchanged(t *testing.T) {
 	}
 	if len(mounts) != 0 || len(targets) != 0 {
 		t.Errorf("got %v, %v, want nothing", mounts, targets)
+	}
+}
+
+func TestTrustCoversWorktreeFolders(t *testing.T) {
+	for _, mode := range []model.Mode{model.ModeGuarded, model.ModeUnprotected} {
+		t.Run(string(mode), func(t *testing.T) {
+			c, common, folder := worktreeFolderSetup(t, mode)
+			fake = &fakeProvider{status: model.StatusRunning}
+
+			if err := trustMountedRepository(t.Context(), fake, c); err != nil {
+				t.Fatal(err)
+			}
+			got := trustExecs()
+			for _, want := range []string{common, c.Folders[0].ContainerPath + "/wt", filepath.Join(folder, "wt")} {
+				if !slices.Contains(got, want) {
+					t.Errorf("trusted %v, lacks %s", got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestWarnWorktreeFolders(t *testing.T) {
+	requireGit(t)
+	repo, _ := filepath.EvalSymlinks(initRepo(t))
+	holder, _ := filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(holder, "wt"))
+	empty, _ := filepath.EvalSymlinks(t.TempDir())
+	repoFolder, _ := filepath.EvalSymlinks(initRepo(t))
+	place := func(p string) model.Folder { return placeFolder(t.Context(), p, model.ModeGuarded) }
+	warn := func(fs ...model.Folder) string {
+		a, _ := newTestApp(t)
+		return captureStderr(t, func() { warnWorktreeFolders(a, fs) })
+	}
+
+	if got := warn(place(holder)); !strings.Contains(got, "holds git worktrees") || !strings.Contains(got, xpath.Shorten(holder)) {
+		t.Errorf("no warning naming %s:\n%s", holder, got)
+	}
+	if got := warn(place(empty)); got != "" {
+		t.Errorf("warned about an empty folder:\n%s", got)
+	}
+	if got := warn(place(repoFolder)); got != "" {
+		t.Errorf("warned about a repository folder:\n%s", got)
 	}
 }

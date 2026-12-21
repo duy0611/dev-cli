@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/duy0611/dev-cli/internal/buzzcli"
@@ -612,6 +613,21 @@ func trustMountedRepository(ctx context.Context, p provider.Provider, c model.Co
 			dirs = append(dirs, f.ContainerPath)
 		}
 	}
+	commons, err := repoCommonDirs(ctx, c)
+	if err != nil {
+		return err
+	}
+	dirs = append(dirs, commons...)
+	for _, f := range nonRepoFolders(c) {
+		for _, name := range worktreesIn(f.HostPath) {
+			dirs = append(dirs, path.Join(f.ContainerPath, name), filepath.Join(f.HostPath, name))
+		}
+	}
+	return trustDirs(ctx, p, c, slices.Compact(dirs))
+}
+
+// trustDirs adds each of dirs to safe.directory in the container.
+func trustDirs(ctx context.Context, p provider.Provider, c model.Container, dirs []string) error {
 	for _, dir := range dirs {
 		var stderr bytes.Buffer
 		err := p.Exec(ctx, c, []string{"sh", "-c",
