@@ -356,8 +356,14 @@ func seedFake(t *testing.T, status model.Status) *app {
 	if err := runWorkspaceInit(a, "ws", "f", false); err != nil {
 		t.Fatal(err)
 	}
+	// Resolved as create stores it (invariant 2): macOS's TMPDIR is under the
+	// /var symlink.
+	source, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.CreateContainer(model.Container{
-		Name: "api", WorkspaceName: "ws", SourceKind: model.SourceFolder, Source: t.TempDir(),
+		Name: "api", WorkspaceName: "ws", SourceKind: model.SourceFolder, Source: source,
 	}); err != nil {
 		t.Fatal(err)
 	}
