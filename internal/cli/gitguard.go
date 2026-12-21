@@ -109,6 +109,11 @@ func (a *app) planGitGuard(ctx context.Context, c model.Container, worktreeRepo 
 		plan.mounts = append(plan.mounts, buzz)
 		plan.folderTargets = append(plan.folderTargets, buzzcli.Target)
 	}
+	// Deferred like an unreadable project file, so stop and remove still reach
+	// the container.
+	if plan.mounts, err = dedupeMounts(plan.mounts); err != nil {
+		return gitGuardPlan{}, &overlayError{err}
+	}
 	// A Kubernetes workspace is a copy host git never reads.
 	if len(scopes) == 0 || !overrides {
 		return plan, nil

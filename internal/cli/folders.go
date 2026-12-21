@@ -126,6 +126,28 @@ func mountTarget(entry string) string {
 	return ""
 }
 
+// dedupeMounts drops a later entry byte-identical to an earlier one with the
+// same target, keeping order so a parent still precedes a mount inside it.
+// Two different entries at one target are a bug in dev, since the engine
+// refuses a duplicate mount point.
+func dedupeMounts(entries []string) ([]string, error) {
+	first := make(map[string]string, len(entries))
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		target := mountTarget(e)
+		prev, ok := first[target]
+		if !ok {
+			first[target] = e
+			out = append(out, e)
+			continue
+		}
+		if prev != e {
+			return nil, fmt.Errorf("two different mounts at %s: %s and %s", target, prev, e)
+		}
+	}
+	return out, nil
+}
+
 // guardedRepos are the host repositories whose .git a guarded container holds
 // read-only, primary first.
 func guardedRepos(c model.Container) []string {

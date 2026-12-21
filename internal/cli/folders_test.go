@@ -654,3 +654,86 @@ func TestRemoveKeepStateRefusedOnK8sBeforeRemoving(t *testing.T) {
 		t.Error("an engine call was made before the refusal")
 	}
 }
+
+func TestDedupeMountsKeepsFirstOfIdentical(t *testing.T) {
+	a := "source=/a,target=/x,type=bind"
+	b := "source=/b,target=/y,type=bind"
+	got, err := dedupeMounts([]string{a, b, a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{a, b}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestDedupeMountsRefusesConflict(t *testing.T) {
+	_, err := dedupeMounts([]string{
+		"source=/c,target=/c,type=bind",
+		"source=/c,target=/c,type=bind,readonly",
+	})
+	if err == nil || !strings.Contains(err.Error(), "/c") {
+		t.Fatalf("err = %v, want one naming /c", err)
+	}
+	if got := exitCodeOf(err); got != 1 {
+		t.Errorf("exit code = %d, want 1", got)
+	}
+}
+
+func TestTwoWorktreeFoldersOfOneRepoMountItsCommonDirOnce(t *testing.T) {
+	requireGit(t)
+	count := func(t *testing.T, mounts []string, target string) int {
+		t.Helper()
+		n := 0
+		for _, m := range mounts {
+			if mountTarget(m) == target {
+				n++
+			}
+		}
+		return n
+	}
+	setup := func(t *testing.T, mode model.Mode, primaryWorktree bool) (model.Container, string) {
+		t.Helper()
+		repo, _ := filepath.EvalSymlinks(initRepo(t))
+		parent, _ := filepath.EvalSymlinks(t.TempDir())
+		wt1 := filepath.Join(parent, "wt1")
+		wt2 := filepath.Join(parent, "wt2")
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", wt1)
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "b2", wt2)
+		common := filepath.Join(repo, ".git")
+		c := model.Container{
+			WorkspaceName: "ws", Name: "demo", Mode: mode,
+			SourceKind: model.SourceFolder, Source: repo, GitGuard: true,
+		}
+		if primaryWorktree {
+			c.Source = wt1
+			c.WorktreeRepo = common
+			c.Folders = []model.Folder{placeFolder(t.Context(), wt2, mode)}
+		} else {
+			c.Folders = []model.Folder{
+				placeFolder(t.Context(), wt1, mode),
+				placeFolder(t.Context(), wt2, mode),
+			}
+		}
+		return c, common
+	}
+	for _, mode := range []model.Mode{model.ModeGuarded, model.ModeUnprotected} {
+		for _, primaryWorktree := range []bool{false, true} {
+			name := string(mode) + "/folders"
+			if primaryWorktree {
+				name = string(mode) + "/worktree primary"
+			}
+			t.Run(name, func(t *testing.T) {
+				a, _ := newTestApp(t)
+				c, common := setup(t, mode, primaryWorktree)
+				plan, err := a.planGitGuard(t.Context(), c, c.WorktreeRepo, false, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := count(t, plan.mounts, common); n != 1 {
+					t.Errorf("%d mounts at %s, want 1: %v", n, common, plan.mounts)
+				}
+			})
+		}
+	}
+}
