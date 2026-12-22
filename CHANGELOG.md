@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.33.0](https://github.com/duy0611/dev-cli/compare/v0.32.0...v0.33.0) (2026-12-22)
+
+
+### Features
+
+* **cli:** add --workdir to start-agent, start-agent-team, shell and exec ([35236e9](https://github.com/duy0611/dev-cli/commit/35236e963a454268105de1e2bd29f447ed67387e))
+* **cli:** make git work in worktrees inside a container's folders ([7d2c940](https://github.com/duy0611/dev-cli/commit/7d2c940acbdf9fc2e14e508e67da31befb87ea5e))
+* **cli:** map a host directory to its path in a container ([722ef45](https://github.com/duy0611/dev-cli/commit/722ef45435dd76c21670a5e9f1f84aa1e1095856))
+* **cli:** trust worktrees made after start and warn about them in guarded mode ([d195835](https://github.com/duy0611/dev-cli/commit/d195835750daf6321c3c5a45dde10af531a92860))
+* **provider:** run exec in a given directory ([5e8fd21](https://github.com/duy0611/dev-cli/commit/5e8fd21510aeef74eb59ceec24d0fe5ed394d959))
+
+
+### Bug Fixes
+
+* **cli:** mount a repository's common directory once per container ([a6a3983](https://github.com/duy0611/dev-cli/commit/a6a3983ec6f0e03f614571f6ae7a48507a040993))
+* **cli:** name core.hooksPath in the worktree-folder warning and trust folder children ([c2f7b29](https://github.com/duy0611/dev-cli/commit/c2f7b29bd3e9e422fa8cffdf6c868f0082bfe4f5))
+* **cli:** warn on every guarded rebuild and gate common-dir trust on plain folders ([299f73d](https://github.com/duy0611/dev-cli/commit/299f73d2bed066f1f4f09f0608a5e5a9db950ef8))
+
 ## [0.32.0](https://github.com/duy0611/dev-cli/compare/v0.31.0...v0.32.0) (2026-12-19)
 
 
