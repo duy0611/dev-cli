@@ -131,3 +131,62 @@ func TestSmokeIsolatedFolders(t *testing.T) {
 	}
 	dev("container", "remove", name)
 }
+
+// TestSmokeWorktreeInPlainFolder checks a worktree made in a non-repository
+// extra folder after the container started works with git inside.
+func TestSmokeWorktreeInPlainFolder(t *testing.T) {
+	requireBinaries(t, "devcontainer", "docker", "git")
+	t.Setenv("DEV_STATE", t.TempDir())
+	bin := buildBinary(t)
+	parent, _ := filepath.EvalSymlinks(t.TempDir())
+	primary := smokeRepo(t, parent, "primary")
+	holder := filepath.Join(parent, "holder")
+	if err := os.MkdirAll(holder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	const name = "dev-smoke-wt-folder"
+	dev := func(args ...string) string { t.Helper(); return run(t, bin, args...) }
+	t.Cleanup(func() { _ = exec.Command(bin, "container", "remove", name, "--force").Run() })
+
+	dev("provider", "configure", providerName, "--kind", "local")
+	dev("workspace", "init", workspaceName, "--provider", providerName)
+	dev("container", "create", name, "--folder", primary, "--folder", holder, "--generate", "--tools", "yq")
+
+	wt := filepath.Join(holder, "wt")
+	gitRun(t, primary, "worktree", "add", "-q", "-b", "smoke-wt", wt)
+
+	out := dev("container", "exec", name, "--workdir", wt, "--", "git", "status")
+	if !strings.Contains(out, "smoke-wt") {
+		t.Errorf("git status in the new worktree did not name its branch:\n%s", out)
+	}
+}
+
+// TestSmokeTwoWorktreesOfOneRepository checks two worktrees of one repository
+// can be two folders of one guarded container.
+func TestSmokeTwoWorktreesOfOneRepository(t *testing.T) {
+	requireBinaries(t, "devcontainer", "docker", "git")
+	t.Setenv("DEV_STATE", t.TempDir())
+	bin := buildBinary(t)
+	parent, _ := filepath.EvalSymlinks(t.TempDir())
+	primary := smokeRepo(t, parent, "primary")
+	wt1 := filepath.Join(parent, "wt-1")
+	wt2 := filepath.Join(parent, "wt-2")
+	gitRun(t, primary, "worktree", "add", "-q", "-b", "smoke-1", wt1)
+	gitRun(t, primary, "worktree", "add", "-q", "-b", "smoke-2", wt2)
+
+	const name = "dev-smoke-two-wt"
+	dev := func(args ...string) string { t.Helper(); return run(t, bin, args...) }
+	t.Cleanup(func() { _ = exec.Command(bin, "container", "remove", name, "--force").Run() })
+
+	dev("provider", "configure", providerName, "--kind", "local")
+	dev("workspace", "init", workspaceName, "--provider", providerName)
+	dev("container", "create", name, "--folder", wt1, "--folder", wt2, "--generate", "--tools", "yq")
+
+	for wt, branch := range map[string]string{wt1: "smoke-1", wt2: "smoke-2"} {
+		out := dev("container", "exec", name, "--workdir", wt, "--", "git", "status")
+		if !strings.Contains(out, branch) {
+			t.Errorf("git status in %s did not name %s:\n%s", wt, branch, out)
+		}
+	}
+}

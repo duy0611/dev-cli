@@ -11,6 +11,7 @@ import (
 	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/provider/k8s"
 	"github.com/duy0611/dev-cli/internal/provider/local"
+	"github.com/duy0611/dev-cli/internal/xpath"
 )
 
 // twoRepos makes workspace/something/repo-1 and repo-2, each a repository,
@@ -652,5 +653,301 @@ func TestRemoveKeepStateRefusedOnK8sBeforeRemoving(t *testing.T) {
 	}
 	if _, err := os.Stat(log); err == nil {
 		t.Error("an engine call was made before the refusal")
+	}
+}
+
+func TestDedupeMountsKeepsFirstOfIdentical(t *testing.T) {
+	a := "source=/a,target=/x,type=bind"
+	b := "source=/b,target=/y,type=bind"
+	got, err := dedupeMounts([]string{a, b, a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{a, b}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestDedupeMountsRefusesConflict(t *testing.T) {
+	_, err := dedupeMounts([]string{
+		"source=/c,target=/c,type=bind",
+		"source=/c,target=/c,type=bind,readonly",
+	})
+	if err == nil || !strings.Contains(err.Error(), "/c") {
+		t.Fatalf("err = %v, want one naming /c", err)
+	}
+	if got := exitCodeOf(err); got != 1 {
+		t.Errorf("exit code = %d, want 1", got)
+	}
+}
+
+func TestTwoWorktreeFoldersOfOneRepoMountItsCommonDirOnce(t *testing.T) {
+	requireGit(t)
+	count := func(t *testing.T, mounts []string, target string) int {
+		t.Helper()
+		n := 0
+		for _, m := range mounts {
+			if mountTarget(m) == target {
+				n++
+			}
+		}
+		return n
+	}
+	setup := func(t *testing.T, mode model.Mode, primaryWorktree bool) (model.Container, string) {
+		t.Helper()
+		repo, _ := filepath.EvalSymlinks(initRepo(t))
+		parent, _ := filepath.EvalSymlinks(t.TempDir())
+		wt1 := filepath.Join(parent, "wt1")
+		wt2 := filepath.Join(parent, "wt2")
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", wt1)
+		gitIn(t, repo, "worktree", "add", "-q", "-b", "b2", wt2)
+		common := filepath.Join(repo, ".git")
+		c := model.Container{
+			WorkspaceName: "ws", Name: "demo", Mode: mode,
+			SourceKind: model.SourceFolder, Source: repo, GitGuard: true,
+		}
+		if primaryWorktree {
+			c.Source = wt1
+			c.WorktreeRepo = common
+			c.Folders = []model.Folder{placeFolder(t.Context(), wt2, mode)}
+		} else {
+			c.Folders = []model.Folder{
+				placeFolder(t.Context(), wt1, mode),
+				placeFolder(t.Context(), wt2, mode),
+			}
+		}
+		return c, common
+	}
+	for _, mode := range []model.Mode{model.ModeGuarded, model.ModeUnprotected} {
+		for _, primaryWorktree := range []bool{false, true} {
+			name := string(mode) + "/folders"
+			if primaryWorktree {
+				name = string(mode) + "/worktree primary"
+			}
+			t.Run(name, func(t *testing.T) {
+				a, _ := newTestApp(t)
+				c, common := setup(t, mode, primaryWorktree)
+				plan, err := a.planGitGuard(t.Context(), c, c.WorktreeRepo, false, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := count(t, plan.mounts, common); n != 1 {
+					t.Errorf("%d mounts at %s, want 1: %v", n, common, plan.mounts)
+				}
+			})
+		}
+	}
+}
+
+// worktreeFolderSetup is a repository primary and a plain folder holding one
+// worktree of it, both resolved.
+func worktreeFolderSetup(t *testing.T, mode model.Mode) (c model.Container, common, folder string) {
+	t.Helper()
+	requireGit(t)
+	repo, _ := filepath.EvalSymlinks(initRepo(t))
+	folder, _ = filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(folder, "wt"))
+	c = model.Container{
+		WorkspaceName: "ws", Name: "demo", Mode: mode,
+		SourceKind: model.SourceFolder, Source: repo, GitGuard: true,
+		Folders: []model.Folder{placeFolder(t.Context(), folder, mode)},
+	}
+	return c, filepath.Join(repo, ".git"), folder
+}
+
+func targetsOf(mounts []string) []string {
+	var out []string
+	for _, m := range mounts {
+		out = append(out, mountTarget(m))
+	}
+	return out
+}
+
+func TestWorktreeFolderGuarded(t *testing.T) {
+	c, common, folder := worktreeFolderSetup(t, model.ModeGuarded)
+	a, _ := newTestApp(t)
+	plan, err := a.planGitGuard(t.Context(), c, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "source=" + common + ",target=" + common + ",type=bind,readonly"
+	if !slices.Contains(plan.mounts, want) {
+		t.Errorf("mounts lack %q: %v", want, plan.mounts)
+	}
+	if slices.Contains(targetsOf(plan.mounts), folder) {
+		t.Errorf("an entry targets the folder's host path %s: %v", folder, plan.mounts)
+	}
+}
+
+func TestWorktreeFolderUnprotected(t *testing.T) {
+	c, common, folder := worktreeFolderSetup(t, model.ModeUnprotected)
+	a, _ := newTestApp(t)
+	plan, err := a.planGitGuard(t.Context(), c, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{common, folder} {
+		want := "source=" + p + ",target=" + p + ",type=bind"
+		if !slices.Contains(plan.mounts, want) {
+			t.Errorf("mounts lack %q: %v", want, plan.mounts)
+		}
+		if !slices.Contains(plan.ownTargets(), p) {
+			t.Errorf("ownTargets lack %s: %v", p, plan.ownTargets())
+		}
+	}
+}
+
+func TestWorktreeFolderBareRepo(t *testing.T) {
+	requireGit(t)
+	bare, _ := filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, bare, "init", "-q", "--bare", ".")
+	seed, _ := filepath.EvalSymlinks(initRepo(t))
+	gitIn(t, seed, "commit", "-q", "--allow-empty", "-m", "x")
+	gitIn(t, seed, "push", "-q", bare, "HEAD:refs/heads/main")
+	parent, _ := filepath.EvalSymlinks(t.TempDir())
+	wt := filepath.Join(parent, "wt")
+	gitIn(t, bare, "worktree", "add", "-q", wt, "main")
+	plain, _ := filepath.EvalSymlinks(t.TempDir())
+	c := model.Container{
+		WorkspaceName: "ws", Name: "demo", Mode: model.ModeGuarded,
+		SourceKind: model.SourceFolder, Source: wt, WorktreeRepo: bare,
+		Folders: []model.Folder{placeFolder(t.Context(), plain, model.ModeGuarded)},
+	}
+	mounts, _, err := worktreeFolderMounts(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "source=" + bare + ",target=" + bare + ",type=bind,readonly"
+	if !slices.Equal(mounts, []string{want}) {
+		t.Errorf("mounts = %v, want [%s]", mounts, want)
+	}
+}
+
+func TestWorktreeFolderEmptyFolderStillInScope(t *testing.T) {
+	requireGit(t)
+	repo, _ := filepath.EvalSymlinks(initRepo(t))
+	empty, _ := filepath.EvalSymlinks(t.TempDir())
+	c := model.Container{
+		WorkspaceName: "ws", Name: "demo", Mode: model.ModeGuarded,
+		SourceKind: model.SourceFolder, Source: repo, GitGuard: true,
+		Folders: []model.Folder{placeFolder(t.Context(), empty, model.ModeGuarded)},
+	}
+	mounts, _, err := worktreeFolderMounts(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := filepath.Join(repo, ".git")
+	if want := "source=" + common + ",target=" + common + ",type=bind,readonly"; !slices.Contains(mounts, want) {
+		t.Errorf("mounts lack %q: %v", want, mounts)
+	}
+}
+
+func TestNoNonRepoFolderPlanUnchanged(t *testing.T) {
+	requireGit(t)
+	repo, _ := filepath.EvalSymlinks(initRepo(t))
+	other, _ := filepath.EvalSymlinks(initRepo(t))
+	c := model.Container{
+		WorkspaceName: "ws", Name: "demo", Mode: model.ModeGuarded,
+		SourceKind: model.SourceFolder, Source: repo, GitGuard: true,
+		Folders: []model.Folder{placeFolder(t.Context(), other, model.ModeGuarded)},
+	}
+	a, _ := newTestApp(t)
+	plan, err := a.planGitGuard(t.Context(), c, "", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(targetsOf(plan.mounts), filepath.Join(repo, ".git")) {
+		t.Errorf("the primary's .git is mounted at its host path: %v", plan.mounts)
+	}
+}
+
+func TestWorktreeFolderIsolatedUnchanged(t *testing.T) {
+	c, _, _ := worktreeFolderSetup(t, model.ModeIsolated)
+	mounts, targets, err := worktreeFolderMounts(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mounts) != 0 || len(targets) != 0 {
+		t.Errorf("got %v, %v, want nothing", mounts, targets)
+	}
+}
+
+func TestTrustCoversWorktreeFolders(t *testing.T) {
+	for _, mode := range []model.Mode{model.ModeGuarded, model.ModeUnprotected} {
+		t.Run(string(mode), func(t *testing.T) {
+			c, common, folder := worktreeFolderSetup(t, mode)
+			fake = &fakeProvider{status: model.StatusRunning}
+
+			if err := trustMountedRepository(t.Context(), fake, c); err != nil {
+				t.Fatal(err)
+			}
+			got := trustExecs()
+			for _, want := range []string{common, c.Folders[0].ContainerPath + "/wt", filepath.Join(folder, "wt"),
+				c.Folders[0].ContainerPath + "/*", folder + "/*"} {
+				if !slices.Contains(got, want) {
+					t.Errorf("trusted %v, lacks %s", got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestWarnWorktreeFolders(t *testing.T) {
+	requireGit(t)
+	repo, _ := filepath.EvalSymlinks(initRepo(t))
+	holder, _ := filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(holder, "wt"))
+	empty, _ := filepath.EvalSymlinks(t.TempDir())
+	repoFolder, _ := filepath.EvalSymlinks(initRepo(t))
+	place := func(p string) model.Folder { return placeFolder(t.Context(), p, model.ModeGuarded) }
+	warn := func(fs ...model.Folder) string {
+		a, _ := newTestApp(t)
+		return captureStderr(t, func() { warnWorktreeFolders(a, fs) })
+	}
+
+	if got := warn(place(holder)); !strings.Contains(got, "holds git worktrees") || !strings.Contains(got, "core.hooksPath") || !strings.Contains(got, xpath.Shorten(holder)) {
+		t.Errorf("no warning naming %s:\n%s", holder, got)
+	}
+	if got := warn(place(empty)); got != "" {
+		t.Errorf("warned about an empty folder:\n%s", got)
+	}
+	if got := warn(place(repoFolder)); got != "" {
+		t.Errorf("warned about a repository folder:\n%s", got)
+	}
+}
+
+func TestPlainGuardedRebuildWarnsOnceAboutWorktreeFolders(t *testing.T) {
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	stubCapturingDevcontainer(t)
+	stubEngineWithMounts(t, "")
+	repo := gitRepoWithConfig(t, `{"image":"ubuntu"}`)
+	holder, _ := filepath.EvalSymlinks(t.TempDir())
+	gitIn(t, repo, "worktree", "add", "-q", "-b", "b1", filepath.Join(holder, "wt"))
+	if err := runContainerCreate(t.Context(), a, "", "api", repo,
+		createOpts{extraFolders: []string{holder}}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	stderr := captureStderr(t, func() {
+		if err := runIn(t, a, "container", "rebuild", "api"); err != nil {
+			t.Fatalf("rebuild: %v", err)
+		}
+	})
+	if n := strings.Count(stderr, "holds git worktrees"); n != 1 {
+		t.Errorf("warned %d times, want once:\n%s", n, stderr)
+	}
+}
+
+func TestTrustWithoutPlainFoldersAsksNothingOfGit(t *testing.T) {
+	c, _, _ := worktreeFolderSetup(t, model.ModeGuarded)
+	c.Folders = nil
+	fake = &fakeProvider{status: model.StatusRunning}
+
+	if err := trustMountedRepository(t.Context(), fake, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := trustExecs(); len(got) != 1 {
+		t.Errorf("trusted %v, want only the primary's mount", got)
 	}
 }

@@ -324,6 +324,63 @@ func TestExecWithoutEnvIsOneCall(t *testing.T) {
 	}
 }
 
+func TestExecDirWrapsTheCommand(t *testing.T) {
+	f := newFakePath(t)
+	f.install(t, devcontainerBin, "", 0)
+
+	dir := "/workspaces/wt/a b'$x;"
+	if err := (&Provider{}).Exec(context.Background(), testContainer(), []string{"make", "test"},
+		provider.ExecOpts{Dir: dir, Stdout: io.Discard}); err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	calls := f.argvAll(t, devcontainerBin)
+	if len(calls) != 1 {
+		t.Fatalf("devcontainer calls = %v, want one", calls)
+	}
+	want := []string{"sh", "-c", `cd "$1" && shift && exec "$@"`, "sh", dir, "make", "test"}
+	got := calls[0]
+	if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) {
+		t.Errorf("argv = %q, want it to end with %q", got, want)
+	}
+}
+
+func TestExecDirRelativeIsAnchored(t *testing.T) {
+	f := newFakePath(t)
+	f.install(t, devcontainerBin, "", 0)
+
+	if err := (&Provider{}).Exec(context.Background(), testContainer(), []string{"make"},
+		provider.ExecOpts{Dir: "-wt/a", Stdout: io.Discard}); err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	got := f.argvAll(t, devcontainerBin)[0]
+	if dir := got[len(got)-2]; dir != "./-wt/a" {
+		t.Errorf("dir element = %q, want ./-wt/a (argv %q)", dir, got)
+	}
+}
+
+func TestExecDirWithEnvWrapsInsideTheEnvFile(t *testing.T) {
+	f := newFakePath(t)
+	f.install(t, devcontainerBin, "", 0)
+
+	if err := (&Provider{}).Exec(context.Background(), testContainer(), []string{"make", "test"},
+		provider.ExecOpts{
+			Dir:    "/x",
+			Env:    []provider.EnvVar{{Key: "GREETING", Value: "hello"}},
+			Stdout: io.Discard,
+		}); err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+	calls := f.argvAll(t, devcontainerBin)
+	if len(calls) != 2 {
+		t.Fatalf("devcontainer calls = %v, want two", calls)
+	}
+	want := []string{"sh", "/x", "make", "test"}
+	got := calls[1]
+	if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) {
+		t.Errorf("argv = %q, want it to end with %q", got, want)
+	}
+}
+
 // secretsFileStub is a devcontainer that keeps a copy of every --secrets-file
 // it is given, with its mode, since dev deletes the file once the call returns.
 func secretsFileStub(t *testing.T, f *fakeBin) (copyOf, modeOf, pathOf string) {

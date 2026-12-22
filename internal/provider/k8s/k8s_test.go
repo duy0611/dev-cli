@@ -327,6 +327,32 @@ func TestExecTargetsTheDeploymentAndCarriesEnv(t *testing.T) {
 	}
 }
 
+func TestExecDirJoinsTheWorkspaceFolder(t *testing.T) {
+	// The command is quoted twice (su -c, then sh -c), so the directory's
+	// quotes appear escaped.
+	for _, tc := range []struct{ dir, want string }{
+		{"wt/a", `cd '\''/workspaces/api/wt/a'\''`},
+		{"/abs/d", `cd '\''/abs/d'\''`},
+		{"", `cd '\''/workspaces/api'\''`},
+	} {
+		s := clusterStubs(t, true)
+		err := testProvider().Exec(context.Background(), k8sContainer(t), []string{"true"},
+			provider.ExecOpts{Dir: tc.dir, Stdout: io.Discard})
+		if err != nil {
+			t.Fatalf("Exec(Dir=%q): %v", tc.dir, err)
+		}
+		var call string
+		for _, c := range kubectlCalls(t, s) {
+			if strings.Contains(c, "exec") {
+				call = c
+			}
+		}
+		if !strings.Contains(call, tc.want) {
+			t.Errorf("Dir=%q: exec call lacks %q: %q", tc.dir, tc.want, call)
+		}
+	}
+}
+
 // The value goes in on the write's stdin, and the command reads the same file.
 func TestExecPassesEnvThroughAFile(t *testing.T) {
 	s := clusterStubs(t, true)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/duy0611/dev-cli/internal/audit"
+	"github.com/duy0611/dev-cli/internal/model"
 	"github.com/duy0611/dev-cli/internal/store"
 )
 
@@ -73,7 +74,7 @@ func TestAuditLogNeverHoldsASettingValue(t *testing.T) {
 	if err := runContainerCreate(t.Context(), a, "", "api", folder, createOpts{}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"env"}, kubeFlags{}, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"env"}, kubeFlags{}, nil, ""); err != nil {
 		t.Fatalf("exec: %v", err)
 	}
 	for _, argv := range [][]string{
@@ -108,7 +109,7 @@ func TestAuditExecRecordsArgvAndExitCode(t *testing.T) {
 	if err := runContainerCreate(t.Context(), a, "", "api", "", createOpts{noFolder: true}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := runContainerExec(t.Context(), a, "", "api", []string{"go", "test"}, kubeFlags{}, nil); err != nil {
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"go", "test"}, kubeFlags{}, nil, ""); err != nil {
 		t.Fatalf("exec: %v", err)
 	}
 
@@ -130,6 +131,27 @@ func TestAuditExecRecordsArgvAndExitCode(t *testing.T) {
 		if _, err := time.Parse(time.RFC3339Nano, e.Fields[k].(string)); err != nil {
 			t.Errorf("%s = %v: %v", k, e.Fields[k], err)
 		}
+	}
+}
+
+func TestAuditExecRecordsWorkdir(t *testing.T) {
+	a, host, inside := seedFakeWorkdir(t, model.StatusRunning)
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := runContainerExec(t.Context(), a, "", "api", []string{"true"}, kubeFlags{}, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	execs := auditEntries(t, audit.Filter{Events: []string{"exec"}})
+	if len(execs) != 2 {
+		t.Fatalf("got %d exec records, want 2", len(execs))
+	}
+	if got := execs[0].Fields["workdir"]; got != inside {
+		t.Errorf("workdir = %v, want %q", got, inside)
+	}
+	if _, ok := execs[1].Fields["workdir"]; ok {
+		t.Errorf("a run without --workdir recorded one: %v", execs[1].Fields["workdir"])
 	}
 }
 

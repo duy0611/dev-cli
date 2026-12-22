@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"strings"
 
 	"github.com/duy0611/dev-cli/internal/dcgen"
@@ -310,6 +311,14 @@ func (p *Provider) Exec(ctx context.Context, c model.Container, command []string
 	}
 	if len(command) == 0 {
 		return fmt.Errorf("no command given")
+	}
+
+	if opts.Dir != "" {
+		dir := opts.Dir
+		if !path.IsAbs(dir) {
+			dir = "./" + dir // a leading "-" must not read as an option to cd
+		}
+		command = append([]string{"sh", "-c", `cd "$1" && shift && exec "$@"`, "sh", dir}, command...)
 	}
 
 	command, err := envfile.Pass(opts.Env, command, func(argv []string, stdin io.Reader) error {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/duy0611/dev-cli/internal/buzzcli"
@@ -100,6 +101,12 @@ func (a *app) planGitGuard(ctx context.Context, c model.Container, worktreeRepo 
 	folderEntries, folderTargets := folderMounts(c)
 	plan.mounts = append(plan.mounts, folderEntries...)
 	plan.folderTargets = folderTargets
+	wtEntries, wtTargets, err := worktreeFolderMounts(ctx, c)
+	if err != nil {
+		return gitGuardPlan{}, &overlayError{err}
+	}
+	plan.mounts = append(plan.mounts, wtEntries...)
+	plan.folderTargets = append(plan.folderTargets, wtTargets...)
 	// An unusable file is held in plan.buzzErr and left unmounted: it only
 	// matters to the commands that create the container.
 	buzz, err := a.buzzMount(ctx, c, overrides)
@@ -108,6 +115,11 @@ func (a *app) planGitGuard(ctx context.Context, c model.Container, worktreeRepo 
 	} else if buzz != "" {
 		plan.mounts = append(plan.mounts, buzz)
 		plan.folderTargets = append(plan.folderTargets, buzzcli.Target)
+	}
+	// Deferred like an unreadable project file, so stop and remove still reach
+	// the container.
+	if plan.mounts, err = dedupeMounts(plan.mounts); err != nil {
+		return gitGuardPlan{}, &overlayError{err}
 	}
 	// A Kubernetes workspace is a copy host git never reads.
 	if len(scopes) == 0 || !overrides {
@@ -601,6 +613,27 @@ func trustMountedRepository(ctx context.Context, p provider.Provider, c model.Co
 			dirs = append(dirs, f.ContainerPath)
 		}
 	}
+	plain := nonRepoFolders(c)
+	if len(plain) > 0 {
+		commons, err := repoCommonDirs(ctx, c)
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, commons...)
+	}
+	for _, f := range plain {
+		// A trailing /* is honoured from git 2.46; older git reads it as a
+		// literal that matches nothing.
+		dirs = append(dirs, path.Join(f.ContainerPath, "*"), filepath.Join(f.HostPath, "*"))
+		for _, name := range worktreesIn(f.HostPath) {
+			dirs = append(dirs, path.Join(f.ContainerPath, name), filepath.Join(f.HostPath, name))
+		}
+	}
+	return trustDirs(ctx, p, c, slices.Compact(dirs))
+}
+
+// trustDirs adds each of dirs to safe.directory in the container.
+func trustDirs(ctx context.Context, p provider.Provider, c model.Container, dirs []string) error {
 	for _, dir := range dirs {
 		var stderr bytes.Buffer
 		err := p.Exec(ctx, c, []string{"sh", "-c",

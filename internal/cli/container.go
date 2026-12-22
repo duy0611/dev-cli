@@ -15,6 +15,7 @@ import (
 
 	"github.com/duy0611/dev-cli/internal/dcconfig"
 	"github.com/duy0611/dev-cli/internal/dcgen"
+	"github.com/duy0611/dev-cli/internal/gitguard"
 	"github.com/duy0611/dev-cli/internal/gitwt"
 	"github.com/duy0611/dev-cli/internal/guard"
 	"github.com/duy0611/dev-cli/internal/model"
@@ -372,6 +373,7 @@ func runContainerCreate(ctx context.Context, a *app, workspace, name, folder str
 		for _, f := range extras {
 			warnGuardGaps(a, f.HostPath, f.WorktreeRepo != "", true)
 		}
+		warnWorktreeFolders(a, extras)
 	}
 
 	// Advisory and not stored: the compose file can be added or removed later.
@@ -1274,6 +1276,9 @@ func newContainerRebuildCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
+			if t.container.Mode == model.ModeGuarded {
+				warnWorktreeFolders(a, t.container.Folders)
+			}
 			if err := t.requireOverride(a); err != nil {
 				return err
 			}
@@ -1490,6 +1495,7 @@ func newContainerShellCmd(a *app) *cobra.Command {
 		workspace string
 		kube      kubeFlags
 		sshAgent  sshAgentFlags
+		workdir   string
 	)
 
 	cmd := &cobra.Command{
@@ -1501,17 +1507,18 @@ func newContainerShellCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerShell(cmd.Context(), a, workspace, args[0], kube, sshOverride)
+			return runContainerShell(cmd.Context(), a, workspace, args[0], kube, sshOverride, workdir)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &workdir)
 	addContainerArg(cmd)
 	return cmd
 }
 
-func runContainerShell(ctx context.Context, a *app, workspace, name string, kube kubeFlags, sshOverride *bool) error {
+func runContainerShell(ctx context.Context, a *app, workspace, name string, kube kubeFlags, sshOverride *bool, workdir string) error {
 	t, err := a.resolve(ctx, workspace, name)
 	if err != nil {
 		return err
@@ -1520,7 +1527,14 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 	if err := t.requireOverride(a); err != nil {
 		return err
 	}
+	dir, err := a.workdirFor(t, workdir)
+	if err != nil {
+		return err
+	}
 	if err := a.requireRunning(ctx, t); err != nil {
+		return err
+	}
+	if err := a.trustWorkdir(ctx, t, workdir); err != nil {
 		return err
 	}
 	environ, err := a.containerEnv(ctx, t.container)
@@ -1545,6 +1559,7 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 	started := time.Now()
 	err = a.guardedRun(ctx, t, func() error {
 		return t.provider.Exec(ctx, t.container, []string{shell}, provider.ExecOpts{
+			Dir:    dir,
 			Env:    environ,
 			TTY:    true,
 			Stdin:  os.Stdin,
@@ -1552,12 +1567,16 @@ func runContainerShell(ctx context.Context, a *app, workspace, name string, kube
 			Stderr: os.Stderr,
 		})
 	})
-	a.recordRun("shell", t, started, map[string]any{
+	fields := map[string]any{
 		"argv":         []string{shell},
 		"ssh_agent":    agentForwarded(t, sshOverride),
 		"kube_token":   access.tokenUsed(),
 		"kube_context": access.contextUsed(),
-	}, err)
+	}
+	if dir != "" {
+		fields["workdir"] = dir
+	}
+	a.recordRun("shell", t, started, fields, err)
 	return err
 }
 
@@ -1586,6 +1605,7 @@ func newContainerExecCmd(a *app) *cobra.Command {
 		workspace string
 		kube      kubeFlags
 		sshAgent  sshAgentFlags
+		workdir   string
 	)
 
 	cmd := &cobra.Command{
@@ -1603,18 +1623,19 @@ func newContainerExecCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kube, sshOverride)
+			return runContainerExec(cmd.Context(), a, workspace, args[0], args[dash:], kube, sshOverride, workdir)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &workdir)
 	addContainerArg(cmd)
 	return cmd
 }
 
 func runContainerExec(ctx context.Context, a *app, workspace, name string, command []string,
-	kube kubeFlags, sshOverride *bool) error {
+	kube kubeFlags, sshOverride *bool, workdir string) error {
 	if len(command) == 0 {
 		return usageErrorf("no command given; use: dev container exec %s -- CMD [ARGS...]", name)
 	}
@@ -1627,7 +1648,14 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	if err := t.requireOverride(a); err != nil {
 		return err
 	}
+	dir, err := a.workdirFor(t, workdir)
+	if err != nil {
+		return err
+	}
 	if err := a.requireRunning(ctx, t); err != nil {
+		return err
+	}
+	if err := a.trustWorkdir(ctx, t, workdir); err != nil {
 		return err
 	}
 	environ, err := a.containerEnv(ctx, t.container)
@@ -1651,6 +1679,7 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 	started := time.Now()
 	err = a.guardedRun(ctx, t, func() error {
 		return t.provider.Exec(ctx, t.container, command, provider.ExecOpts{
+			Dir:    dir,
 			Env:    environ,
 			Stdin:  os.Stdin,
 			Stdout: os.Stdout,
@@ -1658,11 +1687,35 @@ func runContainerExec(ctx context.Context, a *app, workspace, name string, comma
 		})
 	})
 	// argv only: environ holds resolved settings and must not reach the log.
-	a.recordRun("exec", t, started, map[string]any{
+	fields := map[string]any{
 		"argv":         command,
 		"ssh_agent":    agentForwarded(t, sshOverride),
 		"kube_token":   access.tokenUsed(),
 		"kube_context": access.contextUsed(),
-	}, err)
+	}
+	if dir != "" {
+		fields["workdir"] = dir
+	}
+	a.recordRun("exec", t, started, fields, err)
 	return err
+}
+
+// warnWorktreeFolders warns about each plain folder that holds git worktrees:
+// the guard covers the repository, not the .git files of its worktrees.
+func warnWorktreeFolders(a *app, fs []model.Folder) {
+	for _, f := range fs {
+		if f.WorktreeRepo != "" {
+			continue
+		}
+		if _, ok := gitguard.RootLayout(f.HostPath, f.ContainerPath); ok {
+			continue
+		}
+		if len(worktreesIn(f.HostPath)) == 0 {
+			continue
+		}
+		warnf(a, "%s holds git worktrees; guarded mode cannot stop the container repointing their .git files at a config of its own, "+
+			"or writing the hooks a relative core.hooksPath in their repository's config finds inside each worktree, "+
+			"which your git would then run. Use --mode isolated if that matters for these repositories",
+			xpath.Shorten(f.HostPath))
+	}
 }

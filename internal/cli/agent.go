@@ -24,6 +24,7 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 		agentName string
 		kube      kubeFlags
 		sshAgent  sshAgentFlags
+		workdir   string
 	)
 
 	cmd := &cobra.Command{
@@ -44,12 +45,13 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runContainerStartAgent(cmd.Context(), a, workspace, args[0], agentID, agentName, extra, kube, sshOverride)
+			return runContainerStartAgent(cmd.Context(), a, workspace, args[0], agentID, agentName, extra, kube, sshOverride, workdir)
 		},
 	}
 	addWorkspaceFlag(cmd, &workspace)
 	addKubeFlags(cmd, &kube)
 	addSSHAgentFlags(cmd, &sshAgent)
+	addWorkdirFlag(cmd, &workdir)
 	cmd.Flags().StringVar(&agentID, "agent", "claude",
 		"which agent to run ("+strings.Join(agent.IDs(), ", ")+")")
 	cmd.Flags().StringVar(&agentName, "agent-name", "",
@@ -60,7 +62,7 @@ func newContainerStartAgentCmd(a *app) *cobra.Command {
 }
 
 func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentID, agentName string,
-	extra []string, kube kubeFlags, sshOverride *bool) error {
+	extra []string, kube kubeFlags, sshOverride *bool, workdir string) error {
 	ag, err := agent.Lookup(agentID)
 	if err != nil {
 		return usageError(err)
@@ -78,8 +80,14 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 	if err := t.requireOverride(a); err != nil {
 		return err
 	}
+	dir, err := a.workdirFor(t, workdir)
+	if err != nil {
+		return err
+	}
 
 	return a.launchAgent(ctx, t, ag, ag.Command(extra), launchOpts{
+		dir:         dir,
+		workdirHost: workdir,
 		herdrName:   herdrName,
 		kube:        kube,
 		sshOverride: sshOverride,
@@ -90,6 +98,11 @@ func runContainerStartAgent(ctx context.Context, a *app, workspace, name, agentI
 // launchOpts are what the commands that run an agent in a container pass to
 // launchAgent.
 type launchOpts struct {
+	// dir is the agent's working directory, for its own exec only.
+	dir string
+	// workdirHost is the --workdir flag's value, whose checkout is trusted
+	// just before the agent starts.
+	workdirHost string
 	herdrName   string
 	kube        kubeFlags
 	sshOverride *bool
@@ -190,6 +203,10 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 	}
 	defer herdr.NameAgent(ctx, o.herdrName)()
 
+	if err := a.trustWorkdir(ctx, t, o.workdirHost); err != nil {
+		return err
+	}
+
 	if o.onStart != nil {
 		if err := o.onStart(); err != nil {
 			return err
@@ -210,6 +227,7 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 			Stdout: os.Stdout,
 			Stderr: os.Stderr,
 		}
+		opts.Dir = o.dir
 		if o.stdout != nil {
 			opts.TTY, opts.Stdin, opts.Stdout = false, o.stdin, o.stdout
 		}
@@ -219,13 +237,17 @@ func (a *app) launchAgent(ctx context.Context, t *target, ag agent.Agent, argv [
 	if o.auditArgv != nil {
 		recorded = o.auditArgv
 	}
-	a.recordRun(o.event, t, started, map[string]any{
+	fields := map[string]any{
 		"agent":        ag.ID,
 		"argv":         recorded,
 		"ssh_agent":    agentForwarded(t, o.sshOverride),
 		"kube_token":   access.tokenUsed(),
 		"kube_context": access.contextUsed(),
-	}, err)
+	}
+	if o.dir != "" {
+		fields["workdir"] = o.dir
+	}
+	a.recordRun(o.event, t, started, fields, err)
 	return err
 }
 

@@ -616,6 +616,83 @@ outside `dev`; `dev worktree remove` still drops the record. `CONTAINERS` names
 the containers whose folder is the checkout. With no worktrees, `list` prints
 `no worktrees; run: dev worktree create NAME`.
 
+One container can hold several worktrees. Give it each as an extra folder with
+`--folder` (see
+[Work across several repositories at once](#work-across-several-repositories-at-once)).
+Then `--workdir` picks the one an agent starts in:
+
+```
+❯ dev container start-agent box --workdir ~/wt/fix-header
+```
+
+PATH is a host directory inside one of the container's folders. dev runs the
+command in the matching directory inside the container. Only the command runs
+there; the setup steps still run in the workspace folder, and without the flag
+the command runs in the workspace folder as it always has.
+
+`--workdir` is refused, exit 2, in these cases, with the message as written:
+
+- `--workdir: resolving PATH: ...` when PATH does not exist, and
+  `--workdir: not a directory: RESOLVED` when it is a file.
+- `--workdir RESOLVED is in none of NAME's folders: FOLDER, ...` when PATH lies
+  in none of the container's folders. The message lists them.
+- `container NAME has no folder; --workdir needs one` for a folderless container.
+
+An isolated copy made before the worktree existed on the host has no such
+directory. The command fails at `cd` with a non-zero exit.
+
+Claude keys history and memory by directory, so each worktree has its own
+sessions. Pass `--continue` after `--` to resume that worktree's sessions, not
+the primary's:
+
+```
+❯ dev container start-agent box --workdir ~/wt/fix-header -- --continue
+```
+
+Git works in each worktree, but what it can do depends on the container's mode.
+Guarded: `git status`, `diff` and `log` work, and `git commit` fails because the
+repository's git directory is read-only; commit from the host. Unprotected: git
+works fully. Isolated: each folder is a copy; bring the work home with
+`dev container fetch`.
+
+A plain folder that holds worktrees, and is not a repository itself, can be
+given as an extra folder once, however many worktrees it holds. In a guarded or
+unprotected container on the local provider with such a folder, `dev` mounts the
+common git directory of each of the container's repositories at its host path,
+so a worktree of one of those repositories made in that folder later works with
+git inside, with no rebuild per worktree. A container that already exists needs
+one `dev container rebuild` to get these mounts.
+
+Several worktrees of one repository fit in one container, as folders or inside
+such a folder. Git in them depends on the mode. Guarded: `git status`, `diff`
+and `log` work, and `git commit` fails because the common directory is
+read-only; commit from the host. In guarded mode `dev` also warns about the
+folder when it creates the container and on every rebuild. Unprotected: git
+works fully.
+
+A worktree made after the container started works with `--workdir` without a
+restart: `dev` trusts it right before the command runs. The next
+`dev container start` trusts it too, and works on a running container, and with
+git 2.46 or later in the image it is trusted straight away. Otherwise a plain
+shell or exec into it can fail with git's "dubious ownership" error until one of
+those.
+
+If you added these mounts to your `devcontainer.json` by hand, remove them
+before rebuilding: a differently spelled target, such as `${localEnv:HOME}`,
+collides with `dev`'s own. The first rebuild after removing them reports
+configuration drift; pass `--accept-config` once.
+
+The guarded warning fires for a folder that holds a worktree when you create or
+rebuild the container.
+
+These are not covered, and git fails in them:
+
+- worktrees of a repository the container does not hold;
+- worktrees nested inside a repository folder, such as `stack/.worktrees/x`;
+- a primary folder that holds worktrees; give that directory as an extra folder
+  instead;
+- isolated mode, whose folders are copies.
+
 A container on a worktree needs a local provider. A pod has no host bind
 mounts, so the paths a worktree depends on cannot resolve there.
 
@@ -2068,15 +2145,15 @@ dev container rebuild NAME [--no-cache] [--tools LIST] [--accept-config]
                           [--add-folder PATH]... [--remove-folder PATH]...
                           [--mode guarded|unprotected|isolated]
 dev container logs NAME [-f]
-dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent]
-dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] -- CMD [ARGS...]
+dev container shell NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [--workdir PATH]
+dev container exec NAME [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [--workdir PATH] -- CMD [ARGS...]
 dev container kube-clear NAME
-dev container start-agent NAME [--agent claude|codex|goose|hermes|omp|opencode] [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+dev container start-agent NAME [--agent claude|codex|goose|hermes|omp|opencode] [--agent-name NAME] [--workdir PATH] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container start-agent-team NAME --lead claude|opencode [--lead-model MODEL|TIER]
                                 --workers claude|opencode --worker ROLE[=MODEL|TIER]...
                                 [--tier TIER=MODEL]...
                                 [--worker-max-turns N] [--worker-timeout DURATION]
-                                [--agent-name NAME] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
+                                [--agent-name NAME] [--workdir PATH] [--kube-token|--kube-context[=CONTEXT[,CONTEXT...]]] [--ssh-agent|--no-ssh-agent] [-- ARGS...]
 dev container acp [NAME] [--workspace W] [--agent claude|codex|goose|hermes|omp|opencode] [--pass-env NAME]...
                        [--integration buzz] [--ssh-agent|--no-ssh-agent] [--trace FILE] [--print-harness]
                        [-- COMMAND [ARGS...]]
@@ -2284,6 +2361,14 @@ it out even if the workspace forwards it. With neither, the workspace decides.
 Giving both is exit 2. See
 [Push to git from inside a container](#push-to-git-from-inside-a-container).
 
+**`--workdir PATH`**, on `shell`, `exec`, `start-agent` and `start-agent-team`,
+runs the command in the container directory that matches the host directory
+PATH, instead of the workspace folder. On `start-agent-team` it is the lead's
+launch, and its workers run in the lead's directory. On the experimental k8s
+provider the same flag takes a directory inside its one folder; the local
+provider is the stable one. See
+[Work a branch in its own checkout](#work-a-branch-in-its-own-checkout).
+
 **`start-agent-team`** runs a lead agent with a team of workers; see
 [Run an agent team](#run-an-agent-team-experimental). It is experimental: its
 flags and the team folder may change without a migration. `--lead`, `--workers`
@@ -2302,6 +2387,7 @@ different tools; all workers are the same tool.
 | `--worker-max-turns` | stop a worker after this many turns; default `30` |
 | `--worker-timeout` | stop a worker after this long, as a Go duration; default `30m` |
 | `--agent-name` | the lead's name in Herdr, as on `start-agent` |
+| `--workdir` | the lead starts in the container directory matching this host directory, as on `start-agent` |
 
 A role is not checked against the model, and `dev` does not validate model
 names. Arguments after `--` go to the lead unchanged, so a lead flag such as
