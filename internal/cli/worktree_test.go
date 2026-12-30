@@ -381,6 +381,33 @@ func TestWorktreeRemoveKeepsTheRowWhenGitRefuses(t *testing.T) {
 	}
 }
 
+func TestWorktreeRemoveDropsARecordGitNoLongerKnows(t *testing.T) {
+	requireGit(t)
+	a, _ := newTestApp(t)
+	seedWorkspace(t, a)
+	repo := initRepo(t)
+	path := filepath.Join(t.TempDir(), "wt")
+	if err := runWorktreeCreate(t.Context(), a, "", "feat", checkoutOpts(repo, path)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("git", "worktree", "remove", path)
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git worktree remove: %v: %s", err, out)
+	}
+
+	if err := runWorktreeRemove(t.Context(), a, "", "feat", false); err != nil {
+		t.Fatalf("worktree remove: %v", err)
+	}
+	st, err := a.store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetWorktree("ws", "feat"); err == nil {
+		t.Error("the worktree row survived remove")
+	}
+}
+
 func TestWorktreeRemoveUnknown(t *testing.T) {
 	requireGit(t)
 	a, _ := newTestApp(t)
