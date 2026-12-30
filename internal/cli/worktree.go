@@ -435,8 +435,14 @@ func runWorktreeRemove(ctx context.Context, a *app, workspace, name string, forc
 
 	// Before the row, so a refusal from git leaves the record intact and the
 	// command retryable.
-	if err := gitwt.Remove(ctx, w.Repo, w.Path, force); err != nil {
-		return usageError(err)
+	// A checkout git already forgot, removed or pruned outside dev, would
+	// make `git worktree remove` refuse forever; only the record is left.
+	if gitKnowsWorktree(ctx, w.Repo, w.Path) {
+		if err := gitwt.Remove(ctx, w.Repo, w.Path, force); err != nil {
+			return usageError(err)
+		}
+	} else if _, err := os.Stat(w.Path); err == nil {
+		warnf(a, "git no longer tracks %s; the folder was left in place", w.Path)
 	}
 	if err := st.DeleteWorktree(wsName, name); err != nil {
 		return err
@@ -448,6 +454,21 @@ func runWorktreeRemove(ctx context.Context, a *app, workspace, name string, forc
 	}
 	a.printf("worktree %s removed; branch %s kept\n", name, w.Branch)
 	return nil
+}
+
+// gitKnowsWorktree reports whether git still lists path as a checkout of repo.
+// A failed listing counts as known, so git's own error reaches the operator.
+func gitKnowsWorktree(ctx context.Context, repo, path string) bool {
+	entries, err := gitwt.List(ctx, repo)
+	if err != nil {
+		return true
+	}
+	for _, e := range entries {
+		if e.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 // containersOn names the containers in a workspace whose folder is path.
